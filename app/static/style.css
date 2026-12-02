@@ -105,6 +105,8 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .nav a.compact:hover span, .nav a.compact:focus-visible span { max-width: 140px; opacity: 1; margin-left: 7px; }
 .nav .nav-sep { width: 1px; align-self: stretch; margin: 6px 4px; background: rgba(255,255,255,.12); }
 .status { margin-left: auto; display: flex; gap: 8px; }
+.svc-status { display: flex; flex-wrap: wrap; gap: 8px; }
+.svc-status .pill { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
 .pill {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
@@ -552,8 +554,6 @@ table.heat td:not(.e):hover { transform: scale(1.06); outline: 2px solid var(--i
 /* top bar: shed the least important parts first as the window narrows */
 .topbar { gap: 18px; }
 .nav a { padding: 8px 11px; }
-@media (max-width: 1500px) { .status .pill:nth-child(n+3) { display: none; } }
-@media (max-width: 1280px) { .status { display: none; } #lang { margin-left: auto; } }
 @media (max-width: 1080px) { .nav a span { display: none; } }
 @media (max-width: 640px) {
   .topbar { flex-wrap: wrap; row-gap: 8px; }

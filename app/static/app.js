@@ -2061,6 +2061,7 @@ async function pageAdmin() {
   const [users, invites, stats] = await Promise.all([api("/api/admin/users"), api("/api/admin/invites"), api("/api/admin/stats").catch(() => null)]);
   profileShell("admin").innerHTML = `<div>
     <div class="page-head"><div><h1>${t("Админка")}</h1><p>${t("Регистрация только по приглашениям. Ссылка действует 14 дней и один раз.")}</p></div></div>
+    <div class="panel"><h2>${t("Сервисы")}</h2><div class="svc-status">${await servicePills()}</div></div>
     <div class="panel"><h2>${t("Пригласить")}</h2>
       <form id="inv" class="inline-form"><input class="input" name="note" maxlength="80" placeholder="${t("Для кого, например «Мама»")}">
         <label class="switch-row" style="font-size:13px"><span class="switch"><input type="checkbox" name="adm"><span></span></span>${t("Админ")}</label>
@@ -2385,7 +2386,15 @@ new MutationObserver(() => { if ($('#app input[type="date"]')) enhanceDates(app)
 let ME = null;
 let PROFILE = null;
 
+// The header keeps only the report time; which sources and channels are live is for admins.
 async function loadStatus() {
+  try {
+    const s = await api("/api/status");
+    $("#status").innerHTML = `<span class="pill" title="${t("Время ежедневного отчёта")}">⏰ ${esc(s.report_time)}</span>`;
+  } catch { /* status is cosmetic */ }
+}
+
+async function servicePills() {
   try {
     const s = await api("/api/status");
     const src = s.source === "demo" ? `<span class="pill demo"><span class="dot"></span>${t("демо-данные")}</span>`
@@ -2393,12 +2402,11 @@ async function loadStatus() {
         : `<span class="pill"><span class="dot"></span>${t("нет токена API")}</span>`;
     const lc = { ryanair: "Ryanair", wizzair: "Wizz Air" };
     const extras = (s.extra_sources || []).filter((n) => n !== "selftransfer").map((n) => lc[n] || n);
-    $("#status").innerHTML = `${src}
+    return `${src}
       <span class="pill${s.google === "serpapi" ? " on" : s.google === "demo" ? " demo" : ""}" title="${t("Проверка рейсов и отелей через Google (SerpApi)")}"><span class="dot"></span>Google${s.google_credits != null ? ` · ${s.google_credits}` : ""}</span>
       ${extras.length ? `<span class="pill on" title="${t("Цены лоукостеров напрямую от авиакомпаний")}"><span class="dot"></span>${extras.join(" · ")}</span>` : ""}
-      <span class="pill${s.telegram ? " on" : ""}"><span class="dot"></span>Telegram</span>
-      <span class="pill">⏰ ${s.report_time}</span>`;
-  } catch { /* status is cosmetic */ }
+      <span class="pill${s.telegram ? " on" : ""}"><span class="dot"></span>Telegram</span>`;
+  } catch { return ""; }
 }
 
 const homeName = () => names.get(PROFILE?.home)?.name || PROFILE?.home || "YWG";

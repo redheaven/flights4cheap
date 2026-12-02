@@ -98,7 +98,7 @@ class TourService:
             "hotel_pp_text": money(p.hotel_total / p.adults, cur),
             "per_person": round(p.per_person), "per_person_text": money(p.per_person, cur),
             "total_all_text": money(p.per_person * p.adults, cur), "adults": p.adults, "nights": p.nights,
-            "operator_links": [{"name": l.name, "url": l.url, "precise": l.precise} for l in operator_links(
+            "operator_links": [{"name": l.name, "url": l.url, "precise": l.precise, "note": l.note} for l in operator_links(
                 p.offer.origin, p.offer.destination, v["city"], p.offer.depart_at.date(), p.nights, p.adults, p.hotel.name,
                 stars=tuple(stars), sunwing=self._sunwing_for(p.offer))],
         })

@@ -902,3 +902,16 @@ body.auth-mode .topbar { display: none; }
   .menu { position: fixed; left: 12px; right: 12px; top: 64px; min-width: 0; }
   .menu a, .menu button { padding: 12px 14px; font-size: 15px; }
 }
+
+/* Airport hotels: sorting and the way there and back */
+.hotels-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 2px 12px; }
+.hotels-bar .hint { margin: 0; }
+.hotels-bar select { width: auto; }
+.hotel-wrap { margin-bottom: 10px; }
+.hotel-wrap .hotel { margin-bottom: 0; }
+.hroute-btn { margin-top: 6px; }
+.hroute[hidden] { display: none; }
+.hroute { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 10px; font-size: 13px; }
+.hroute .hr-step { display: grid; gap: 3px; }
+.hroute .m, .hroute .leg-line { color: var(--muted); }
+.hroute .hint { margin: 0; }

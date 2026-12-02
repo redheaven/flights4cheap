@@ -7,7 +7,7 @@ import logging
 import mimetypes
 import time
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -883,6 +883,18 @@ async def hotels(request: Request, airport: str, check_in: date, nights: int = 1
     if not 1 <= nights <= 7:
         raise HTTPException(400, tr("Ночей: от 1 до 7"))
     return await _trips(request).hotels(airport.upper(), check_in, nights, adults, currency)
+
+
+@app.get("/api/hotels/route")
+async def hotel_route(request: Request, airport: str, lat: float, lon: float, arrive: datetime, depart: datetime,
+                      user: User = Depends(me)):
+    if not timedelta(0) < depart - arrive <= timedelta(days=7):
+        raise HTTPException(400, tr("Вылет должен быть позже прилёта, но не больше чем через неделю"))
+    try:
+        return await _trips(request).hotel_route(airport.upper(), lat, lon, arrive.replace(tzinfo=None),
+                                                 depart.replace(tzinfo=None))
+    except SourceError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 class DatesIn(BaseModel):

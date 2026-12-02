@@ -1,0 +1,44 @@
+name: f4c
+
+services:
+  f4c:
+    build:
+      context: .
+      target: runtime
+    image: f4c:latest
+    container_name: f4c
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Override in .env, e.g. F4C_PORT=8090, or F4C_BIND=127.0.0.1 once a reverse proxy sits in front.
+      - "${F4C_BIND:-0.0.0.0}:${F4C_PORT:-8080}:8080"
+    volumes:
+      - f4c-data:/data
+    # Tokens are files under /run/secrets, never environment variables (see scripts/init-secrets.sh).
+    secrets:
+      - travelpayouts_token
+      - serpapi_key
+      - telegram_bot_token
+      - smtp_password
+      - google_client_secret
+      - github_client_secret
+      - discord_client_secret
+
+secrets:
+  travelpayouts_token:
+    file: ./secrets/travelpayouts_token
+  serpapi_key:
+    file: ./secrets/serpapi_key
+  telegram_bot_token:
+    file: ./secrets/telegram_bot_token
+  smtp_password:
+    file: ./secrets/smtp_password
+  google_client_secret:
+    file: ./secrets/google_client_secret
+  github_client_secret:
+    file: ./secrets/github_client_secret
+  discord_client_secret:
+    file: ./secrets/discord_client_secret
+
+volumes:
+  f4c-data:

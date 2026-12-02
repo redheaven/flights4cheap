@@ -1,0 +1,76 @@
+# F4C · Flights 4 Cheap
+
+[English](README.md)
+
+Дешёвые авиабилеты и туры для нескольких пользователей. У каждого свой город вылета, часовой пояс, язык (RU/UA/EN) и свой Telegram.
+
+- **Поиск**: самые дешёвые направления по фильтрам. Можно выбрать конкретный аэропорт или город целиком (все его аэропорты), а также добавить соседние аэропорты в радиусе N км.
+- **Даты**: календарь цен Google Flights на каждый день, до трёх вариантов длительности.
+- **Маршрут от двери до двери**: в город, посёлок или по адресу. Сравнивает прилёт в собственный и крупные соседние аэропорты с реальными поездами и автобусами (Transitous) по цене, времени и пересадкам.
+- **Лоукостеры**: Ryanair и Wizz Air напрямую от авиакомпаний, плюс стыковки из двух лоукост-рейсов через третий город (отдельные билеты, пересадка от 3 до 24 часов; на карточке ссылка на покупку каждого рейса).
+- **Туры**: перелёт плюс all-inclusive отель.
+- **Проверка рейсов** через Google Flights: пересадки не короче минимума из профиля, цена с ручной кладью, визовые подсказки.
+- **Подписки и отчёты**: каждый получает утренний отчёт в своё местное время. Часовой пояс определяется по браузеру.
+- **Вход**: регистрация только по приглашению. Пароль, двухфакторка (TOTP) и вход через Google, GitHub или Discord.
+
+## Первый запуск
+
+```bash
+cp .env.example .env            # заполни PUBLIC_URL и остальное
+./scripts/init-secrets.sh       # создаёт secrets/*, переносит туда токены из .env
+# положи токены в файлы secrets/<name> (одна строка, без кавычек)
+docker compose up -d --build
+docker compose logs f4c | grep invite   # ссылка для регистрации первого админа
+```
+
+Секреты лежат в `secrets/` (права 600, на Linux принадлежат uid 10001). Внутри контейнера они видны только как файлы `/run/secrets/<name>`, а не как переменные окружения.
+
+| Файл | Что |
+|---|---|
+| `secrets/travelpayouts_token` | токен Travelpayouts |
+| `secrets/serpapi_key` | ключ SerpApi |
+| `secrets/telegram_bot_token` | токен бота от @BotFather |
+| `secrets/smtp_password` | пароль SMTP (необязательно) |
+| `secrets/google_client_secret`, `github_client_secret`, `discord_client_secret` | секреты OAuth (необязательно) |
+
+## Вход через Google, GitHub и Discord
+
+Создай OAuth-приложение у провайдера и укажи redirect URI `https://f4c.example.com/auth/<google|github|discord>/callback`. Client ID впиши в `.env` (`GOOGLE_CLIENT_ID` и т.д.), а secret положи в `secrets/<provider>_client_secret`. Кнопка входа появится сама, когда настроены оба значения.
+
+- Google: https://console.cloud.google.com/apis/credentials (тип «Web application»)
+- GitHub: https://github.com/settings/developers → OAuth Apps
+- Discord: https://discord.com/developers/applications → OAuth2
+
+## Raspberry Pi
+
+64-битная Ubuntu с Docker. Скопируй папку (без `secrets/`), создай `.env`, запусти `./scripts/init-secrets.sh`: на Linux он попросит sudo, чтобы отдать файлы пользователю контейнера. Затем `docker compose up -d --build`. В `.env` должно быть `PUBLIC_URL=https://f4c.example.com`, иначе cookie входа не будут помечены как Secure, а OAuth-ссылки будут вести не туда.
+
+## Тесты
+
+```bash
+docker build --target test .
+```
+
+## Куда приложение ходит в сеть
+
+- `api.travelpayouts.com`: цены и справочник городов
+- `raw.githubusercontent.com`: визовые правила Passport Index (MIT), раз в неделю
+- `serpapi.com`: Google Flights, Google Flights Calendar и Google Hotels
+- `api.transitous.org`: расписания поездов и автобусов для страницы «Маршрут» (бесплатный открытый сервис, ответы кэшируются на сутки)
+- `services-api.ryanair.com`, `www.ryanair.com`: тарифы Ryanair (те же публичные JSON, что у их календаря цен; без ключа, кэш 6 часов, список аэропортов раз в неделю)
+- `be.wizzair.com`: расписание и цены Wizz Air (публичный API их сайта; без ключа, по одному запросу с паузой в секунду, после ответа 503/429 Wizz не опрашивается 30 минут, кэш 6 часов; номер сборки в адресе API находится сам, когда старый перестаёт отвечать)
+- `api.frankfurter.dev`: курсы ЕЦБ для пересчёта оценок наземных поездок и весов ранжирования в валюту пользователя (бесплатно, без ключа, кэш 12 часов). Сами цены билетов приходят уже в нужной валюте.
+- `api.telegram.org`: отчёты и привязка чатов (long polling)
+- `accounts.google.com`, `oauth2.googleapis.com`, `github.com`, `api.github.com`, `discord.com`: вход через OAuth, если настроен
+- SMTP-сервер из `.env`: если включена почта
+- `fonts.googleapis.com`: шрифт интерфейса (загружает браузер)
+
+## Сторонние материалы
+
+- Флаги: шрифт Twemoji Country Flags из [country-flag-emoji-polyfill](https://github.com/talkjs/country-flag-emoji-polyfill) (код MIT). Графика из [Twemoji](https://github.com/twitter/twemoji) © Twitter, Inc. и других авторов, лицензия [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Карта мира: [Natural Earth](https://www.naturalearthdata.com/) 1:10m (общественное достояние), упрощена `scripts/build_world.py`. Границы Украины и России взяты из украинской версии Natural Earth (`ne_10m_admin_0_countries_ukr`): Крым — Украина. В справочнике городов Travelpayouts Крым записан кодом `KX`; приложение считает его Украиной.
+- Визовые правила: [Passport Index data](https://github.com/imorte/passport-index-data), MIT.
+
+## Лицензия
+
+[MIT](LICENSE)

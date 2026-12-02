@@ -1,0 +1,22 @@
+# Secrets and local config: Docker secrets live in secrets/, settings in .env (see .env.example)
+.env
+secrets/
+
+# Runtime data: SQLite database, caches, avatars
+data/
+*.db
+*.db-*
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Map sources for scripts/build_world.py (large, downloaded on demand)
+*.geojson
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

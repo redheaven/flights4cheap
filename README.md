@@ -6,7 +6,7 @@ A self-hosted cheap flights and package tours finder for a small group of people
 Each person has their own home city, time zone, language (English, Ukrainian, Russian) and Telegram chat,
 and gets a morning report with the best fares for the trips they watch.
 
-[Русская версия](README.ru.md)
+[Українська](README.uk.md) · [Русский](README.ru.md)
 
 ![Search results](docs/search.jpg)
 

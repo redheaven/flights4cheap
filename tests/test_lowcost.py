@@ -219,3 +219,25 @@ def test_wizz_backs_off_after_503(tmp_path, places):
 
     asyncio.run(run())
     assert len(calls) == 1  # after the first 503 it stops asking
+
+
+def test_ryanair_is_asked_in_euros_for_currencies_it_does_not_sell_in(tmp_path, places):
+    seen = []
+
+    def handler(req):
+        if req.url.path.endswith("/active"):
+            return httpx.Response(200, json=[{"code": "BTS"}])
+        seen.append(req.url.params["currency"])
+        return httpx.Response(200, json={"fares": [{"outbound": {
+            "departureAirport": {"iataCode": "BTS"}, "arrivalAirport": {"iataCode": "VIE"},
+            "departureDate": "2027-01-10T07:00:00", "price": {"value": 100, "currencyCode": "EUR"}}}]})
+
+    async def run(currency):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await RyanairSource(client, _cache(tmp_path), places, FixedRates(), today=TODAY).fetch(_q(currency=currency))
+
+    got = asyncio.run(run("cad"))
+    # Asked in CAD, Ryanair answers with every price empty; 100 EUR through the fallback table (1 / 0.64).
+    assert seen == ["EUR"] and [(o.price, o.currency) for o in got] == [(156, "cad")]
+    asyncio.run(run("nok"))
+    assert seen[-1] == "NOK"

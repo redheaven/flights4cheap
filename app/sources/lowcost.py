@@ -76,6 +76,13 @@ def _city(places: Places, airport: str) -> str:
 # --- Ryanair -------------------------------------------------------------------------------------
 RYANAIR_FARES = "https://services-api.ryanair.com/farfnd/v4"
 RYANAIR_AIRPORTS = "https://www.ryanair.com/api/views/locate/5/airports/en/active"
+# Ryanair prices only in the currencies of its markets; for others (CAD, USD) it answers with every price empty.
+RYANAIR_CURRENCIES = {"eur", "gbp", "pln", "nok", "sek", "dkk", "czk", "huf", "chf", "ron", "bgn", "mad"}
+
+
+def ryanair_currency(currency: str) -> str:
+    """The currency to ask Ryanair for; anything it doesn't sell in is asked in EUR and converted."""
+    return currency.upper() if currency.lower() in RYANAIR_CURRENCIES else "EUR"
 
 
 def ryanair_link(origin: str, dest: str, out: date, back: date | None) -> str:
@@ -151,7 +158,7 @@ class RyanairSource:
         """Cheapest fare per day from a to b between two dates, in the wanted currency, with the arrival time."""
         out = []
         for month in months_of(start, end):
-            params = {"outboundMonthOfDate": month.isoformat(), "currency": currency.upper(), "market": "en-gb"}
+            params = {"outboundMonthOfDate": month.isoformat(), "currency": ryanair_currency(currency), "market": "en-gb"}
             url = f"{RYANAIR_FARES}/oneWayFares/{a}/{b}/cheapestPerDay"
             try:
                 body = await self._cache.get_or_fetch(cache_key("ryanair", {"days": f"{a}-{b}", **params}), FARES_TTL,
@@ -205,7 +212,7 @@ class RyanairSource:
     async def _anywhere(self, airport: str, q: SourceQuery, start: date, end: date) -> list[Offer]:
         """One request: the cheapest fare to every destination from this airport within the dates."""
         params = {"departureAirportIataCode": airport, "outboundDepartureDateFrom": start.isoformat(),
-                  "outboundDepartureDateTo": end.isoformat(), "currency": q.currency.upper(), "market": "en-gb"}
+                  "outboundDepartureDateTo": end.isoformat(), "currency": ryanair_currency(q.currency), "market": "en-gb"}
         if q.one_way:
             url = f"{RYANAIR_FARES}/oneWayFares"
         else:

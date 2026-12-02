@@ -2421,7 +2421,7 @@ function applyStaticText() {
   if (small) small.textContent = t("из {home}", { home: PROFILE?.home || "YWG" });
   const um = $("#usermenu");
   if (um && ME) {
-    um.innerHTML = `<button class="avatar-btn" id="umb" title="${esc(ME.email || ME.name)}">${avatarUrl() ? `<img src="${avatarUrl()}" alt="">` : esc((ME.name || ME.email || "?")[0].toUpperCase())}</button>
+    um.innerHTML = `<button class="avatar-btn${avatarUrl() ? " has-photo" : ""}" id="umb" title="${esc(ME.email || ME.name)}">${avatarUrl() ? `<img src="${avatarUrl()}" alt="">` : esc((ME.name || ME.email || "?")[0].toUpperCase())}</button>
       <div class="menu" id="umm" hidden>
         <div class="menu-head"><b>${esc(ME.name || "")}</b><span>${esc(ME.email || "")}</span></div>
         <a href="#/profile">${t("Профиль")}</a><a href="#/stats">${t("Статистика")}</a><a href="#/account">${t("Аккаунт")}</a>${ME.is_admin ? `<a href="#/admin">${t("Админка")}</a>` : ""}

@@ -103,7 +103,6 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .nav a.compact span { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
   transition: max-width .25s ease, opacity .2s ease, margin-left .25s ease; }
 .nav a.compact:hover span, .nav a.compact:focus-visible span { max-width: 140px; opacity: 1; margin-left: 7px; }
-.nav .nav-sep { width: 1px; align-self: stretch; margin: 6px 4px; background: rgba(255,255,255,.12); }
 .status { margin-left: auto; display: flex; gap: 8px; }
 .svc-status { display: flex; flex-wrap: wrap; gap: 8px; }
 .svc-status .pill { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
@@ -555,11 +554,14 @@ table.heat td:not(.e):hover { transform: scale(1.06); outline: 2px solid var(--i
 .topbar { gap: 18px; }
 .nav a { padding: 8px 11px; }
 @media (max-width: 1080px) { .nav a span { display: none; } }
+/* Subscriptions and reports sit with the account, on the right. */
+.nav.quick { gap: 2px; }
 @media (max-width: 640px) {
   .topbar { flex-wrap: wrap; row-gap: 8px; }
   #lang { order: 1; margin-left: auto; }
-  .nav { order: 3; width: 100%; justify-content: space-between; margin-left: 0; }
-  .usermenu { order: 2; }
+  .nav.quick { order: 2; margin-left: 0; width: auto; }
+  .usermenu { order: 3; }
+  .nav:not(.quick) { order: 4; width: 100%; justify-content: space-between; margin-left: 0; }
 }
 
 /* ---------- auth screens ---------- */
@@ -627,7 +629,9 @@ body.auth-mode .topbar { display: none; }
   .pmenu a { flex: 1; justify-content: center; white-space: nowrap; padding: 9px 10px; }
   .pmenu a span { font-size: 13px; }
 }
-.avatar-btn { width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer; font-weight: 800; color: #fff; background: linear-gradient(135deg, #5b7cff, #a35bff); }
+.avatar-btn { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 0; overflow: hidden; cursor: pointer; font-weight: 800; color: #fff; background: linear-gradient(135deg, #5b7cff, #a35bff); }
+/* With a photo the gradient would show as a ring around it (buttons get padding by default). */
+.avatar-btn.has-photo { background: none; }
 .menu { position: absolute; right: 0; top: 44px; min-width: 220px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 6px; z-index: 60; display: grid; }
 .menu[hidden] { display: none; }
 .menu-head { padding: 10px 12px; display: grid; border-bottom: 1px solid var(--line); margin-bottom: 4px; }

@@ -23,8 +23,18 @@ def _softvoyage(base: str, agency: str, origin: str, dest: str, depart: date, ni
     return f"{base}?{urlencode(params)}"
 
 
+def sunwing_link(origin: str, dest_ids: str, depart: date, nights: int, adults: int, lang: str = "en") -> str:
+    """Their results page opened as a plain link; the same fields their own "clear filters" form sends."""
+    params = {"gateway_dep": origin, "dest_dep": dest_ids, "date_dep": depart.strftime("%Y%m%d"),
+              "duration": f"{nights}DAYS", "nb_adult": adults, "nb_rooms": 1, "nb_child": 0, "language": lang,
+              "code_ag": "rds", "alias": "btd", "engine": "S", "searchtype": "PA"}
+    return f"https://book.sunwing.ca/cgi-bin/resultspackage-plus.cgi?{urlencode(params)}"
+
+
 def operator_links(origin: str, dest_iata: str, city: str, depart: date, nights: int, adults: int,
-                   hotel: str = "", lang: str = "en", stars: tuple[int, ...] = ()) -> list[OperatorLink]:
+                   hotel: str = "", lang: str = "en", stars: tuple[int, ...] = (),
+                   sunwing: tuple[str, str] | None = None) -> list[OperatorLink]:
+    """`sunwing`: (departure airport, Sunwing's ids for the destination); without it Sunwing isn't pre-filled."""
     site_lang = "fr" if lang == "fr" else "en"
     ret = depart + timedelta(days=nights)
     # The engine wants its own numeric destination ids, which aren't public, so search all destinations.
@@ -39,6 +49,8 @@ def operator_links(origin: str, dest_iata: str, city: str, depart: date, nights:
                                 + urlencode({"FromAirport": origin, "Destination": city, "NumRoom": 1, "NumAdult": adults,
                                              **({"HotelClass": min(stars) * 10} if stars else {})}), True),
     ]
+    if sunwing:
+        links.insert(0, OperatorLink("Sunwing", sunwing_link(*sunwing, depart, nights, adults, site_lang), True))
     booking = {"checkin": depart.isoformat(), "checkout": ret.isoformat(), "group_adults": adults, "no_rooms": 1, "group_children": 0}
     if stars:
         booking["nflt"] = ";".join(f"class={s}" for s in stars)
@@ -49,7 +61,7 @@ def operator_links(origin: str, dest_iata: str, city: str, depart: date, nights:
     return links
 
 
-# Sites without a results URL we can fill in; their home pages are the best we can do.
+# Home pages for browsing; Sunwing is also pre-filled per package when it flies there (see sunwing_link).
 GENERIC = [
     ("Sunwing", "https://www.sunwing.ca/en/"),
     ("Air Canada Vacations", "https://vacations.aircanada.com/en/"),

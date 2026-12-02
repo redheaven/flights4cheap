@@ -47,6 +47,8 @@ class TourService:
         self.flights = flights  # FlightService: cheap cached fares
         self.google = google
         self.places = places
+        self.sunwing = None  # SunwingDestinations: their ids for pre-filled links
+        self._sunwing_ids: dict[str, dict[str, str]] = {}  # departure airport -> destination airport -> Sunwing ids
 
     async def _package(self, o: Offer, tp: TourParams) -> Package | None:
         city = self.places.city(o.destination)
@@ -65,7 +67,23 @@ class TourService:
         packages = [p for p in await asyncio.gather(*(self._package(o, tp) for o in offers)) if p]
         if tp.max_price_pp:
             packages = [p for p in packages if p.per_person <= tp.max_price_pp]
+        await self._load_sunwing({p.offer.origin_airport or p.offer.origin for p in packages})
         return sorted(packages, key=lambda p: p.per_person)
+
+    async def _load_sunwing(self, origins: set[str]) -> None:
+        # view() is synchronous, so fetch the ids it will need here (cached for a week).
+        if not self.sunwing:
+            return
+        todo = sorted(o for o in origins if o not in self._sunwing_ids)
+        for origin, ids in zip(todo, await asyncio.gather(*(self.sunwing.ids(o) for o in todo))):
+            self._sunwing_ids[origin] = ids
+
+    def _sunwing_for(self, o: Offer) -> tuple[str, str] | None:
+        """(gateway, destination ids) when Sunwing flies this route."""
+        gateway = o.origin_airport or o.origin
+        ids = self._sunwing_ids.get(gateway, {})
+        dest = ids.get(o.destination_airport) or ids.get(o.destination)
+        return (gateway, dest) if dest else None
 
     def view(self, p: Package, stars: tuple[int, ...] | list[int] = ()) -> dict:
         v = offer_view(p.offer, self.places, p.adults)
@@ -82,6 +100,6 @@ class TourService:
             "total_all_text": money(p.per_person * p.adults, cur), "adults": p.adults, "nights": p.nights,
             "operator_links": [{"name": l.name, "url": l.url, "precise": l.precise} for l in operator_links(
                 p.offer.origin, p.offer.destination, v["city"], p.offer.depart_at.date(), p.nights, p.adults, p.hotel.name,
-                stars=tuple(stars))],
+                stars=tuple(stars), sunwing=self._sunwing_for(p.offer))],
         })
         return v

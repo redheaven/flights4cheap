@@ -80,6 +80,7 @@ docker build --target test .
 - `api.transitous.org`: розклади поїздів і автобусів для маршрутів від дверей до дверей (безкоштовний відкритий сервіс; кеш на добу)
 - `services-api.ryanair.com`, `www.ryanair.com`: тарифи Ryanair (публічний JSON їхнього календаря цін; без ключа, кеш 6 годин)
 - `be.wizzair.com`: розклад і ціни Wizz Air (API їхнього сайту; без ключа, по одному запиту з паузою в секунду, після відповіді 503 або 429 пауза 30 хвилин, кеш 6 годин)
+- `infoservice.sunwingtravelgroup.com`: ідентифікатори напрямків Sunwing, щоб заповнювати посилання на їхню сторінку результатів (публічний список, який читає їхній пошук; кеш на тиждень)
 - `api.frankfurter.dev`: курси ЄЦБ (безкоштовно, без ключа, кеш 12 годин)
 - `api.telegram.org`: звіти й прив'язка чатів (long polling)
 - `accounts.google.com`, `oauth2.googleapis.com`, `github.com`, `api.github.com`, `discord.com`: вхід через OAuth, якщо налаштований

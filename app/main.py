@@ -43,6 +43,7 @@ from app.sources.fx import FrankfurterRates
 from app.sources.google import NoGoogle, SerpApiProvider
 from app.sources.lowcost import RyanairSource, WizzSource
 from app.sources.selftransfer import SelfTransferSource
+from app.sources.sunwing import SunwingDestinations
 from app.sources.travelpayouts import TravelpayoutsSource
 from app.journal import record_outcome, stats_for
 from app.sources.transit import Place, TransitousRouter
@@ -119,6 +120,8 @@ async def lifespan(app: FastAPI):
         trips.fx = fx
     service = FlightService(source, places, repo, trips=trips)
     service.tours = TourService(service, google, places)
+    if not s.demo_mode:
+        service.tours.sunwing = SunwingDestinations(client, api_cache)
 
     def on_new_user(user: User) -> None:
         if user.is_admin and store.count_users() == 1:

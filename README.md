@@ -84,6 +84,7 @@ The app talks to these services:
 - `api.transitous.org`: train and bus timetables for door-to-door routes (free open service; cached for a day)
 - `services-api.ryanair.com`, `www.ryanair.com`: Ryanair fares (the public JSON behind their fare calendar; no key, cached 6 hours)
 - `be.wizzair.com`: Wizz Air timetable and fares (their website's API; no key, one request at a time with a 1 s pause, backs off for 30 minutes after a 503 or 429, cached 6 hours)
+- `infoservice.sunwingtravelgroup.com`: Sunwing's destination ids, to pre-fill links to their results page (public, the same list their search box reads; cached for a week)
 - `api.frankfurter.dev`: ECB exchange rates (free, no key, cached 12 hours)
 - `api.telegram.org`: reports and chat linking (long polling)
 - `accounts.google.com`, `oauth2.googleapis.com`, `github.com`, `api.github.com`, `discord.com`: OAuth sign-in, when configured

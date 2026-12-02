@@ -1,6 +1,6 @@
 # F4C · Flights 4 Cheap
 
-[English](README.md)
+[English](README.md) · [Українська](README.uk.md)
 
 ![Поиск](docs/search.jpg)
 

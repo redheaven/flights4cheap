@@ -1476,7 +1476,7 @@ function tourCard(p, { i = 0 } = {}) {
     </div>
     ${(p.operator_links || []).length ? `<details class="ops"><summary>🔎 ${t("Искать этот тур у туроператоров")}</summary>
       <div class="ops-list">${p.operator_links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(l.name)}</b>
-        <span>${l.precise ? t("даты, ночи и направление") : t("даты и ночи, все направления")}</span>${icon("ext")}</a>`).join("")}</div>
+        <span>${l.note ? esc(l.note) : l.precise ? t("даты, ночи и направление") : t("даты и ночи, все направления")}</span>${icon("ext")}</a>`).join("")}</div>
       <p class="hint">${t("Ссылки открывают поиск на сайте с подставленными датами, числом ночей и взрослых. Цены у туроператоров часто ниже, чем перелёт и отель по отдельности.")}</p></details>` : ""}
   </article>`;
 }

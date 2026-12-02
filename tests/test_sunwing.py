@@ -7,7 +7,7 @@ import httpx
 from app.cache import ApiCache
 from app.db import Database, Repository
 from app.models import Hotel, Offer
-from app.operator_links import operator_links
+from app.operator_links import operator_links, sunwing_days
 from app.sources.sunwing import SunwingDestinations, parse_destinations
 from app.tours import Package, TourService
 
@@ -70,3 +70,9 @@ def test_sunwing_down_means_no_link_not_an_error(tmp_path):
             return await SunwingDestinations(client, ApiCache(Repository(Database(tmp_path / "t.db")))).ids("YWG")
 
     assert asyncio.run(run()) == {}
+
+
+def test_length_is_rounded_to_one_sunwing_sells():
+    assert [sunwing_days(n) for n in (2, 6, 7, 8, 9, 12, 30)] == [3, 5, 7, 7, 10, 10, 21]
+    link = operator_links("YWG", "CUN", "Cancun", date(2027, 2, 18), 8, 1, sunwing=("YWG", "2"))[0]
+    assert "duration=7DAYS" in link.url and "7" in link.note

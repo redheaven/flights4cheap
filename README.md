@@ -1,10 +1,14 @@
 # F4C · Flights 4 Cheap
 
+[![CI](https://github.com/redheaven/flights4cheap/actions/workflows/ci.yml/badge.svg)](https://github.com/redheaven/flights4cheap/actions/workflows/ci.yml)
+
 A self-hosted cheap flights and package tours finder for a small group of people: family, friends, a household.
 Each person has their own home city, time zone, language (English, Ukrainian, Russian) and Telegram chat,
 and gets a morning report with the best fares for the trips they watch.
 
 [Русская версия](README.ru.md)
+
+![Search results](docs/search.jpg)
 
 ## Features
 
@@ -17,6 +21,8 @@ and gets a morning report with the best fares for the trips they watch.
 - **Watches and reports**: a daily report by Telegram or email at each person's local time.
 - **Travel stats**: trips you took, countries and cities you visited, on a zoomable world map.
 - **Sign-in**: invite-only registration; password with TOTP two-factor, or Google, GitHub and Discord.
+
+![Travel stats with a world map](docs/stats.jpg)
 
 Built with FastAPI, SQLite and a dependency-free JavaScript UI. Runs in one Docker container; a Raspberry Pi is enough.
 

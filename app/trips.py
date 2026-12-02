@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -27,6 +27,22 @@ MODE_ICONS = {"BUS": "🚌", "COACH": "🚌", "TRAM": "🚋", "SUBWAY": "🚇", 
 LEVELS = {"low": "Цена ниже обычной: хороший момент брать",
           "typical": "Обычная цена для этого направления",
           "high": "Цена выше обычной: можно подождать"}  # translated at render time
+
+
+# Staying near the airport on a long layover.
+OFF_PLANE = timedelta(minutes=40)  # landing to the first bus: taxiing, the walk, passport control
+AIRPORT_BEFORE = timedelta(hours=3)  # be back at the airport this long before the next flight
+CHECKOUT = time(12)  # most hotels ask guests to leave by noon
+ROUTE_FROM_KM = 2.0  # closer than this, walk or take the hotel shuttle
+MAX_EARLY = timedelta(hours=2)  # a ride that lands the traveller at the airport even earlier is worse than a taxi
+
+
+def stay_window(arrive_hotel: datetime, leave_hotel: datetime, checkout: datetime | None) -> dict:
+    """How long the stay is and how long one waits after checkout; all times in one zone."""
+    out = {"hours": round((leave_hotel - arrive_hotel).total_seconds() / 3600, 1), "after_checkout_minutes": 0}
+    if checkout and leave_hotel > checkout:
+        out["after_checkout_minutes"] = int((leave_hotel - checkout).total_seconds() // 60)
+    return out
 
 
 class TripService:
@@ -88,6 +104,8 @@ class TripService:
                 "too_short": c.too_short, "too_long": c.too_long, "change_to": c.layover.next_airport if c.layover.changes_airport else "",
                 "visa": c.visa.status, "visa_note": c.visa.note, "needs_hotel": c.needs_hotel,
                 "arrive_date": arrive.date().isoformat(),
+                "arrive_at": arrive.isoformat(timespec="minutes"),
+                "next_depart_at": it.segments[i + 1].depart_at.isoformat(timespec="minutes"),
                 "nights": max(1, (it.segments[i + 1].depart_at.date() - arrive.date()).days),
             })
         dest_name, dest_cc = self._place(it.destination)
@@ -283,9 +301,63 @@ class TripService:
                 "rating": h.rating, "reviews": h.reviews, "stars": h.stars, "km": round(km, 1) if km is not None else None,
                 "link": h.link, "thumbnail": h.thumbnail, "amenities": list(h.amenities),
             })
+        for h, src in zip(out, hotels):
+            h["lat"], h["lon"] = src.lat, src.lon
         # Cheap and close beats cheap and far: 1 km costs about as much as C$3 of taxi.
         out.sort(key=lambda h: (h["price"] or 1e9) + 3 * (h["km"] or 0))
         return {"airport": airport, "airport_name": a.name if a else airport, "hotels": out}
+
+    async def _ground(self, a: tuple[float, float], b: tuple[float, float], depart: datetime) -> GroundRoute:
+        try:
+            g = await self.router.route(a, b, depart)
+        except SourceError:
+            g = None
+        return g or transit_estimate(a, b, depart)
+
+    async def _ground_by(self, a: tuple[float, float], b: tuple[float, float], deadline: datetime,
+                         guess_minutes: int) -> tuple[GroundRoute, bool]:
+        """A route that arrives by the deadline; (route, False) when public transport can't make it in time."""
+        depart = deadline - timedelta(minutes=guess_minutes + 15)
+        for _ in range(2):
+            g = await self._ground(a, b, depart)
+            # A bus that gets there hours early (the last one the night before) is no answer either.
+            if deadline - MAX_EARLY <= g.arrive <= deadline:
+                return g, True
+            if g.arrive < deadline:
+                break
+            depart -= g.arrive - deadline + timedelta(minutes=15)
+        # Usually night: no bus early enough. Count on a taxi.
+        est = transit_estimate(a, b, deadline)
+        late = deadline - timedelta(minutes=est.minutes)
+        return transit_estimate(a, b, late), False
+
+    async def hotel_route(self, airport: str, lat: float, lon: float, arrive: datetime, depart: datetime) -> dict:
+        """Getting to a hotel after landing and back for the next flight, with checkout in mind.
+
+        `arrive` and `depart` are local times at the airport, as flight schedules give them."""
+        a = self.places.airport(airport)
+        if not a:
+            raise SourceError(tr("Неизвестный аэропорт {code}", code=airport))
+        tz = a.tz or "UTC"
+        zone = ZoneInfo(tz)
+        port, hotel = (a.lat, a.lon), (lat, lon)
+        there = await self._ground(port, hotel, self._utc(arrive, airport) + OFF_PLANE)
+        deadline = self._utc(depart, airport) - AIRPORT_BEFORE
+        back, on_time = await self._ground_by(hotel, port, deadline, there.minutes)
+        # Overnight stays end at checkout on the day of the next flight; a day room has no such limit.
+        checkout = datetime.combine(depart.date(), CHECKOUT, zone) if depart.date() > arrive.date() else None
+        win = stay_window(there.arrive, back.depart, checkout.astimezone(timezone.utc) if checkout else None)
+        maps = lambda f, t: (f"https://www.google.com/maps/dir/?api=1&origin={f[0]},{f[1]}"  # noqa: E731
+                             f"&destination={t[0]},{t[1]}&travelmode=transit")
+        return {
+            "there": self._ground_view(there, tz, tz), "back": self._ground_view(back, tz, tz),
+            "back_on_time": on_time,
+            "be_at_airport": self._local(deadline, tz), "leave_by": self._local(back.depart, tz),
+            "checkout": CHECKOUT.strftime("%H:%M") if checkout else "",
+            "hours_text": duration(int(win["hours"] * 60)), "short_stay": win["hours"] < 4,
+            "after_checkout_text": duration(win["after_checkout_minutes"]),
+            "maps_there": maps(port, hotel), "maps_back": maps(hotel, port),
+        }
 
     async def verify_offers(self, offers: list[Offer], p: SearchParams) -> list[dict | None]:
         """Re-check cached fares in Google Flights with the profile rules; one result per offer."""

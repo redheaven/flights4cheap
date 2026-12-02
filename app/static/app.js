@@ -801,7 +801,7 @@ function layoverHtml(l) {
   return `<div class="lay ${bad ? "bad" : warn ? "warn" : "okay"}">
     <span>⏱ ${esc(l.text)} · ${l.flag} ${esc(l.city)} (${l.airport})</span>
     ${l.overnight ? `<span>🌙 ${t("ночью")}</span>` : ""}${l.change_to ? `<span>🚕 ${t("смена аэропорта")} → ${esc(l.change_to)}</span>` : ""}${reason ? `<span>· ${reason}</span>` : ""}
-    ${l.needs_hotel ? `<button class="btn sm" data-hotel="${l.airport}" data-date="${l.arrive_date}" data-nights="${l.nights}">🛏 ${t("Отели рядом")}</button>` : ""}
+    ${l.needs_hotel ? `<button class="btn sm" data-hotel="${l.airport}" data-date="${l.arrive_date}" data-nights="${l.nights}" data-arrive="${esc(l.arrive_at || "")}" data-depart="${esc(l.next_depart_at || "")}">🛏 ${t("Отели рядом")}</button>` : ""}
     <div class="note">${VISA_ICON[l.visa] || ""} ${esc(l.visa_note)}</div>
   </div>`;
 }
@@ -853,21 +853,57 @@ function flightsHtml(view, { pickable = false } = {}) {
     ${bad.length ? `<button class="btn ghost more-bad" data-showbad>${t("Показать ещё {n}, не подходящих под правила", { n: bad.length })}</button><div class="badlist" hidden>${bad.map((v) => itinHtml(v)).join("")}</div>` : ""}`;
 }
 
-function hotelsHtml(r) {
+const HOTEL_SORTS = {
+  price: (a, b) => (a.price ?? 1e9) - (b.price ?? 1e9),
+  km: (a, b) => (a.km ?? 1e9) - (b.km ?? 1e9),
+  rating: (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || (b.reviews ?? 0) - (a.reviews ?? 0),
+};
+const ROUTE_FROM_KM = 2;  // closer than this, walk or take the shuttle
+
+function hotelsHtml(r, sort = "price", canRoute = false) {
   if (!r.hotels.length) return empty("🛏", t("Отелей не нашлось"), t("Попробуй другой аэропорт или переночуй в зоне вылета."));
-  return `<p class="hint" style="margin:0 2px 12px">${t("Сортировка: цена плюс расстояние до {a}. Цена за ночь.", { a: esc(r.airport_name) })}</p>` + r.hotels.map((h) => `
+  const list = r.hotels.map((h, i) => ({ ...h, i })).sort(HOTEL_SORTS[sort] || HOTEL_SORTS.price);
+  return `<div class="hotels-bar"><p class="hint">${t("Цена за ночь. Отели у {a}.", { a: esc(r.airport_name) })}</p>
+      <select class="input" data-hsort>
+        <option value="price"${sort === "price" ? " selected" : ""}>${t("Сначала дешёвые")}</option>
+        <option value="km"${sort === "km" ? " selected" : ""}>${t("Ближе к аэропорту")}</option>
+        <option value="rating"${sort === "rating" ? " selected" : ""}>${t("Лучший рейтинг")}</option>
+      </select></div>` + list.map((h) => `
+    <div class="hotel-wrap">
     <a class="hotel" href="${esc(h.link)}" target="_blank" rel="noopener">
       ${h.thumbnail ? `<img src="${esc(h.thumbnail)}" alt="" loading="lazy">` : '<span class="ph">🛏</span>'}
       <div><div class="n">${esc(h.name)}</div>
         <div class="m">${h.rating ? `★ ${h.rating} (${h.reviews})` : ""}${h.stars ? ` · ${h.stars}★` : ""}${h.km != null ? ` · ${t("{km} км от аэропорта", { km: h.km })}` : ""}</div>
         <div class="m">${h.amenities.slice(0, 3).map(esc).join(" · ")}</div></div>
       <div class="p">${esc(h.price_text)}<small>${t("за ночь")}</small></div>
-    </a>`).join("");
+    </a>
+    ${canRoute && h.km >= ROUTE_FROM_KM && h.lat != null ? `<button class="btn ghost sm hroute-btn" data-hroute="${h.i}">🚌 ${t("Как добраться из аэропорта и обратно")}</button><div class="hroute" hidden></div>` : ""}
+    </div>`).join("");
+}
+
+function groundHtml(g) {
+  if (g.estimated) return `<div class="m">🚕 ${t("≈ {t} на такси или машине: расписания транспорта на это время нет", { t: esc(g.text) })}</div>`;
+  return `<div class="m">${esc(g.depart)} → ${esc(g.arrive)} · ${esc(g.text)}${g.transfers ? ` · ${npl(g.transfers, "stop")}` : ""}${g.typical ? ` · ${t("по обычному расписанию")}` : ""}</div>
+    ${g.legs.map((l) => `<div class="leg-line">${l.icon} ${esc(l.depart)} ${esc(l.name || "")} · ${esc(l.from)} → ${esc(l.to)} ${esc(l.arrive)}</div>`).join("")}`;
+}
+
+function hotelRouteHtml(v) {
+  const tips = [];
+  if (v.after_checkout_text && v.checkout) tips.push(t("Выселение в {c}, выезжать позже: после него ещё {w}. Вещи можно оставить на ресепшене.", { c: v.checkout, w: esc(v.after_checkout_text) }));
+  if (v.short_stay) tips.push(t("В отеле получится всего {h}: проверь, стоит ли оно того.", { h: esc(v.hours_text) }));
+  if (!v.back_on_time) tips.push(t("Общественный транспорт не довезёт вовремя: закладывай такси."));
+  return `<div class="hr-step"><b>✈️ → 🛏 ${t("После посадки")}</b>${groundHtml(v.there)}
+      <a href="${esc(v.maps_there)}" target="_blank" rel="noopener">${t("Маршрут в Google Maps")} ${icon("ext")}</a></div>
+    <div class="hr-step"><b>🛏 → ✈️ ${t("Выехать из отеля не позже {t}", { t: esc(v.leave_by) })}</b>
+      <div class="m">${t("В аэропорту к {t}: за 3 часа до вылета", { t: esc(v.be_at_airport) })}</div>${groundHtml(v.back)}
+      <a href="${esc(v.maps_back)}" target="_blank" rel="noopener">${t("Маршрут в Google Maps")} ${icon("ext")}</a></div>
+    ${tips.map((x) => `<p class="hint">💡 ${x}</p>`).join("")}`;
 }
 
 // Shared click handling inside a drawer: reveal unsuitable flights, open hotels, step back.
 function wireDrawer(dr, { adults = 1, currency = "cad" } = {}) {
   const history = [];
+  let hotels = null, stay = {};
   const show = (html) => { dr.body.innerHTML = html; dr.body.scrollTop = 0; };
   dr.body.addEventListener("click", async (e) => {
     const more = e.target.closest("[data-showbad]");
@@ -876,13 +912,31 @@ function wireDrawer(dr, { adults = 1, currency = "cad" } = {}) {
     const h = e.target.closest("[data-hotel]");
     if (h) {
       history.push(dr.body.innerHTML);
-      show(`<button class="btn ghost sm" data-back>${icon("back")} ${t("Назад")}</button><div class="section-title">${t("Отели у аэропорта {a}", { a: esc(h.dataset.hotel) })}</div>${skeletons(3)}`);
+      stay = { airport: h.dataset.hotel, arrive: h.dataset.arrive, depart: h.dataset.depart };
+      show(`<button class="btn ghost sm" data-back>${icon("back")} ${t("Назад")}</button><div class="section-title">${t("Отели у аэропорта {a}", { a: esc(h.dataset.hotel) })}</div><div class="hotels-list">${skeletons(3)}</div>`);
       try {
-        const r = await api(`/api/hotels?airport=${h.dataset.hotel}&check_in=${h.dataset.date}&nights=${h.dataset.nights}&adults=${adults}&currency=${currency}`);
-        dr.body.lastElementChild.remove();
-        dr.body.insertAdjacentHTML("beforeend", hotelsHtml(r));
-      } catch (err) { dr.body.insertAdjacentHTML("beforeend", `<div class="alert">⚠️ ${esc(err.message)}</div>`); }
+        hotels = await api(`/api/hotels?airport=${h.dataset.hotel}&check_in=${h.dataset.date}&nights=${h.dataset.nights}&adults=${adults}&currency=${currency}`);
+        $(".hotels-list", dr.body).innerHTML = hotelsHtml(hotels, "price", !!(stay.arrive && stay.depart));
+      } catch (err) { $(".hotels-list", dr.body).innerHTML = `<div class="alert">⚠️ ${esc(err.message)}</div>`; }
     }
+    const rb = e.target.closest("[data-hroute]");
+    if (rb && hotels) {
+      const box = rb.nextElementSibling;
+      if (!box.hidden) { box.hidden = true; return; }
+      box.hidden = false;
+      if (box.dataset.loaded) return;
+      const ht = hotels.hotels[+rb.dataset.hroute];
+      box.innerHTML = `<p class="hint">${t("Считаю маршрут…")}</p>`;
+      try {
+        const q = new URLSearchParams({ airport: stay.airport, lat: ht.lat, lon: ht.lon, arrive: stay.arrive, depart: stay.depart });
+        box.innerHTML = hotelRouteHtml(await api(`/api/hotels/route?${q}`));
+        box.dataset.loaded = "1";
+      } catch (err) { box.innerHTML = `<div class="alert">⚠️ ${esc(err.message)}</div>`; }
+    }
+  });
+  dr.body.addEventListener("change", (e) => {
+    const sel = e.target.closest("[data-hsort]");
+    if (sel && hotels) $(".hotels-list", dr.body).innerHTML = hotelsHtml(hotels, sel.value, !!(stay.arrive && stay.depart));
   });
   return { history, show };
 }

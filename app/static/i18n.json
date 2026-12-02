@@ -505,7 +505,10 @@
   "В аэропорту к {t}: за 3 часа до вылета": "В аеропорту до {t}: за 3 години до вильоту",
   "Считаю маршрут…": "Рахую маршрут…",
   "Сервисы": "Сервіси",
-  "Время ежедневного отчёта": "Час щоденного звіту"
+  "Время ежедневного отчёта": "Час щоденного звіту",
+  "Выбрать этот обратный рейс в Google Flights": "Вибрати цей зворотний рейс у Google Flights",
+  "В кэше цен нет этого направления: его давно никто не искал. Google Flights знает все рейсы, проверь там.": "У кеші цін немає цього напрямку: його давно ніхто не шукав. Google Flights знає всі рейси, перевір там.",
+  "Цены на каждый день из Google Flights": "Ціни на кожен день із Google Flights"
  },
  "en": {
   "Ошибка {code}": "Error {code}",
@@ -1013,6 +1016,9 @@
   "В аэропорту к {t}: за 3 часа до вылета": "At the airport by {t}: 3 hours before departure",
   "Считаю маршрут…": "Working out the route…",
   "Сервисы": "Services",
-  "Время ежедневного отчёта": "Daily report time"
+  "Время ежедневного отчёта": "Daily report time",
+  "Выбрать этот обратный рейс в Google Flights": "Pick this return flight in Google Flights",
+  "В кэше цен нет этого направления: его давно никто не искал. Google Flights знает все рейсы, проверь там.": "The fare cache has nothing for this route: nobody searched it lately. Google Flights knows every flight, check there.",
+  "Цены на каждый день из Google Flights": "Daily prices from Google Flights"
  }
 }

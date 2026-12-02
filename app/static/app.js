@@ -421,6 +421,15 @@ function legsBlock(legs) {
   </div>`;
 }
 
+// The fare cache only knows routes people searched lately; a rare route can be empty even with flights.
+function noResults(q) {
+  const named = q.destinations.length && q.destinations.length <= 3;
+  return empty("🧭", t("Ничего не нашлось"), named
+    ? t("В кэше цен нет этого направления: его давно никто не искал. Google Flights знает все рейсы, проверь там.")
+    : t("Расширь окно дат, разреши пересадки или убери часть фильтров."),
+    named ? `<button class="btn primary" id="gtry">${t("Цены на каждый день из Google Flights")}</button>` : "");
+}
+
 const skeletons = (n = 6) => `<div class="cards">${'<div class="skel"></div>'.repeat(n)}</div>`;
 const empty = (e, h, p, extra = "") => `<div class="empty"><div class="e">${e}</div><h3>${h}</h3><p>${p}</p>${extra}</div>`;
 
@@ -479,7 +488,15 @@ function pageSearch() {
       </div>
       ${statsTiles(offers)}
       ${offers.length ? `<div class="cards">${sorted.map((o, i) => card(o, { i })).join("")}</div>`
-        : empty("🧭", t("Ничего не нашлось"), t("Расширь окно дат, разреши пересадки или убери часть фильтров."))}`;
+        : noResults(form.read())}`;
+    $("#gtry")?.addEventListener("click", () => {
+      // Same cities and dates on the Dates page, which asks Google Flights directly.
+      const q = form.read();
+      const nights = q.trip_type === "round_trip" ? [Math.min(Math.max(q.min_nights || 7, 3), 14)] : [7];
+      store.set(DATES_KEY, { ...store.get(DATES_KEY, {}), origin: q.origins[0], destinations: q.destinations.slice(0, 3),
+        depart_from: q.depart_from, depart_to: q.depart_to, nights, currency: q.currency });
+      location.hash = "#/dates";
+    });
     $("#sort").value = sort;
     $("#sort").onchange = (e) => { sort = e.target.value; renderResults(); };
     $('[data-seg="group"]').onclick = (e) => {
@@ -806,7 +823,7 @@ function layoverHtml(l) {
   </div>`;
 }
 
-function itinHtml(v, { pickable = false } = {}) {
+function itinHtml(v, { pickable = false, buyUrl = "" } = {}) {
   const logo = v.segments.find((s) => s.logo)?.logo;
   let tl = "";
   v.segments.forEach((s, i) => {
@@ -826,6 +843,7 @@ function itinHtml(v, { pickable = false } = {}) {
     <div class="tl">${tl}</div>
     ${v.warnings.length ? `<div class="warns">${v.warnings.map((w) => `<div>⚠️ ${esc(w)}</div>`).join("")}</div>` : ""}
     ${pickable && v.departure_token ? `<div class="itin-actions"><button class="btn dark sm" data-token="${esc(v.departure_token)}">${t("Выбрать и показать обратные рейсы →")}</button></div>` : ""}
+    ${buyUrl && v.ok ? `<div class="itin-actions"><a class="btn primary sm" href="${esc(buyUrl)}" target="_blank" rel="noopener">${t("Выбрать этот обратный рейс в Google Flights")} ${icon("ext")}</a></div>` : ""}
   </div>`;
 }
 
@@ -836,7 +854,9 @@ function insightHtml(ins) {
   return `<div class="insight ${ins.level}">${ico}<div>${esc(ins.text)}${range}</div></div>`;
 }
 
-function flightsHtml(view, { pickable = false } = {}) {
+// `returns`: the second step of a round trip, where each option is bought in Google Flights.
+function flightsHtml(view, { pickable = false, returns = false } = {}) {
+  const buyUrl = returns ? view.google_url : "";
   const good = view.itineraries.filter((v) => v.ok);
   const bad = view.itineraries.filter((v) => !v.ok);
   const p = view.profile || {};
@@ -848,7 +868,7 @@ function flightsHtml(view, { pickable = false } = {}) {
       ${entry ? `<span class="tag">${VISA_ICON[entry.status]} ${t("въезд")}: ${esc(entry.note)}</span>` : ""}
       ${view.google_url ? `<a class="btn sm primary" style="margin-left:auto" href="${esc(view.google_url)}" target="_blank" rel="noopener">${t("Купить в Google Flights")} ${icon("ext")}</a>` : ""}
     </div>
-    ${good.length ? good.map((v) => itinHtml(v, { pickable })).join("")
+    ${good.length ? good.map((v) => itinHtml(v, { pickable, buyUrl })).join("")
       : empty("🧭", t("Нет рейсов под твои правила"), t("Пересадки короче минимума или визовые ограничения. Попробуй соседние даты или страницу «Маршрут»."))}
     ${bad.length ? `<button class="btn ghost more-bad" data-showbad>${t("Показать ещё {n}, не подходящих под правила", { n: bad.length })}</button><div class="badlist" hidden>${bad.map((v) => itinHtml(v)).join("")}</div>` : ""}`;
 }
@@ -958,7 +978,7 @@ async function checkFlights(o) {
     try {
       const v = await api("/api/flights/check", { method: "POST", body: { ...body, departure_token: tk.dataset.token } });
       dr.body.lastElementChild.remove();
-      dr.body.insertAdjacentHTML("beforeend", flightsHtml(v));
+      dr.body.insertAdjacentHTML("beforeend", flightsHtml(v, { returns: true }));
     } catch (err) { dr.body.insertAdjacentHTML("beforeend", `<div class="alert">⚠️ ${esc(err.message)}</div>`); }
   });
 

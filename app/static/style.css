@@ -919,3 +919,4 @@ body.auth-mode .topbar { display: none; }
 .hroute .hr-step { display: grid; gap: 3px; }
 .hroute .m, .hroute .leg-line { color: var(--muted); }
 .hroute .hint { margin: 0; }
+.empty .btn { margin-top: 16px; }

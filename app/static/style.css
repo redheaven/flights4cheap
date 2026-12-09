@@ -944,3 +944,14 @@ body.auth-mode .topbar { display: none; }
 @media (max-width: 980px) { .find.oj .fields.findf { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 640px) { .find.oj .fields.findf { grid-template-columns: 1fr; } }
 .push-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 2px 0 6px 52px; }
+
+/* First sign-in */
+.welcome-wrap { max-width: 720px; padding-top: 36px; }
+.wsteps { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 16px; }
+.wsteps span { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-weight: 700; font-size: 13px; }
+.wsteps b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-2); font-size: 11px; }
+.wsteps .on { color: var(--ink); border-color: var(--accent); }
+.wsteps .on b { background: var(--accent); color: #fff; }
+.wsteps .done b { background: var(--good); color: #fff; }
+.welcome-card section { display: grid; gap: 14px; }
+.welcome-card [hidden] { display: none !important; }

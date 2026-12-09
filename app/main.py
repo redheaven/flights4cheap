@@ -316,8 +316,12 @@ def auth_me(request: Request):
     sess: Session | None = request.state.session
     if not sess:
         raise HTTPException(401, tr("Нужно войти"))
+    repo = _repo(request)
+    if sess.mfa_ok and not repo.has_profile(sess.user.id):
+        # A new account: start with the welcome steps (accounts from before them have a profile already).
+        repo.save_profile(sess.user.id, Profile(onboarded=False))
     return {"user": _user_view(request, sess.user), "mfa_pending": not sess.mfa_ok,
-            "profile": _repo(request).get_profile(sess.user.id) if sess.mfa_ok else None}
+            "profile": repo.get_profile(sess.user.id) if sess.mfa_ok else None}
 
 
 @app.get("/api/auth/providers")

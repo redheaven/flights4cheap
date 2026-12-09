@@ -2029,6 +2029,105 @@ async function uploadAvatar(file) {
 }
 
 // ---------- traveller profile ----------
+// ---------- first sign-in: a few questions instead of an empty search ----------
+async function pageWelcome() {
+  await loadCountries();
+  const pr = { ...PROFILE };
+  let browserTz = pr.timezone;
+  try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || browserTz; } catch { /* keep */ }
+  const steps = [t("Откуда летаешь"), t("Паспорт и визы"), t("Цены и отчёт"), t("Куда присылать")];
+  let step = 0;
+  app.innerHTML = `<div class="wrap welcome-wrap">
+    <div class="page-head"><div><h1>${t("Добро пожаловать в F4C")} ✈️</h1><p>${t("Четыре коротких вопроса, чтобы поиск, визы и отчёты сразу работали под тебя. Всё можно поменять потом в профиле.")}</p></div></div>
+    <div class="wsteps">${steps.map((x, i) => `<span data-st="${i}"><b>${i + 1}</b>${esc(x)}</span>`).join("")}</div>
+    <form class="panel welcome-card" id="wz" autocomplete="off">
+      <section data-step="0">
+        <div class="opt"><span class="lbl">${t("Город, откуда обычно летаешь")}</span><div data-slot="home"></div>
+          <p class="hint">${t("С него начинаются поиск и утренние отчёты; берутся все аэропорты города.")}</p></div>
+        <div class="opt"><span class="lbl">${t("Язык")}</span>
+          <select class="input" name="lang">${[["ru", "Русский"], ["uk", "Українська"], ["en", "English"]].map(([v, l]) => `<option value="${v}"${v === LANG ? " selected" : ""}>${l}</option>`).join("")}</select></div>
+      </section>
+      <section data-step="1" hidden>
+        <div class="opt"><span class="lbl">${t("Паспорт")}</span>
+          <select class="input" name="passport">${[...countries].sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => `<option value="${c}"${c === pr.passport ? " selected" : ""}>${flagOf(c)} ${esc(n)}</option>`).join("")}</select></div>
+        <div class="opt"><span class="lbl">${t("Действующие визы")}</span><div data-slot="visas"></div>
+          <p class="hint">${t("Например, США или Канада: с ними часть пересадок и въездов проще. Нужны, чтобы подсказки о визах были точными.")}</p></div>
+      </section>
+      <section data-step="2" hidden>
+        <div class="opt"><span class="lbl">${t("Валюта")}</span>
+          <select class="input" name="currency">${CURRENCIES.map((c) => `<option value="${c}"${c === pr.currency ? " selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select></div>
+        <div class="opt"><span class="lbl">${t("Что берёшь с собой")}</span>
+          ${seg("bags", [["0", t("Только личная вещь")], ["1", t("Ручная кладь + личная вещь")], ["2", t("Две ручные клади")]], String(pr.carry_on_bags))}</div>
+        <div class="opt"><span class="lbl">${t("Во сколько присылать утренний отчёт")}</span>
+          <input class="input" type="time" name="report_time" value="${pr.report_time}" style="max-width:160px">
+          <p class="hint">${t("По твоему времени: {tz}", { tz: esc(browserTz) })}</p></div>
+      </section>
+      <section data-step="3" hidden>
+        <p class="desc">${t("Отчёты и алерты о целевой цене приходят туда, что включишь. Можно и то, и другое.")}</p>
+        <div class="opt" id="wtg"><span class="lbl">Telegram</span>
+          <div class="push-row" style="margin-left:0"><button type="button" class="btn sm primary" id="wtglink">${t("Подключить Telegram")}</button><span class="hint" id="wtgstate" style="margin:0"></span></div></div>
+        <div class="opt"><span class="lbl">${t("Уведомления на телефоне и в браузере")}</span><div class="push-row" style="margin-left:0" id="wpush"></div></div>
+      </section>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" id="wback">${icon("back")} ${t("Назад")}</button>
+        <button type="submit" class="btn primary" id="wnext">${t("Дальше")}</button>
+      </div>
+    </form></div>`;
+  const f = $("#wz");
+  const home = chipInput({ values: [], label: placeLabel, search: placeSearch, placeholder: t("Например, Winnipeg или Trondheim"), single: true, boxed: true });
+  $('[data-slot="home"]', f).append(home.el);
+  const visas = chipInput({ values: pr.visas, label: (c) => `${flagOf(c)} ${esc(countries.get(c) || c)}`, search: countrySearch, placeholder: t("Страна"), boxed: true });
+  $('[data-slot="visas"]', f).append(visas.el);
+  const channels = new Set(pr.channels.filter((c) => c !== "telegram"));
+  f.lang.onchange = () => setLanguage(f.lang.value);
+  f.addEventListener("click", (e) => {
+    const b = e.target.closest('[data-seg="bags"] button');
+    if (b) $$("button", b.parentElement).forEach((x) => x.classList.toggle("on", x === b));
+  });
+
+  const show = () => {
+    $$("[data-step]", f).forEach((el) => { el.hidden = +el.dataset.step !== step; });
+    $$("[data-st]").forEach((el) => { el.classList.toggle("on", +el.dataset.st === step); el.classList.toggle("done", +el.dataset.st < step); });
+    $("#wback").style.visibility = step ? "visible" : "hidden";
+    $("#wnext").textContent = step === steps.length - 1 ? t("Готово, к поиску") : t("Дальше");
+  };
+  $("#wback").onclick = () => { step = Math.max(0, step - 1); show(); };
+
+  const status = await api("/api/status").catch(() => ({}));
+  if (!status.telegram_bot) $("#wtg").hidden = true;
+  $("#wtglink").onclick = async () => {
+    try {
+      const r = await api("/api/telegram/link", { method: "POST" });
+      window.open(r.url, "_blank", "noopener");
+      $("#wtgstate").textContent = t("Нажми «Start» в Telegram…");
+      for (let i = 0; i < 40; i++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        const p = await api("/api/profile");
+        if (p.telegram_chat_id) { Object.assign(pr, { telegram_chat_id: p.telegram_chat_id, channels: p.channels });
+          $("#wtgstate").textContent = "✓ " + t("Подключено"); return; }
+      }
+    } catch (err) { toast(err.message); }
+  };
+  setupPush($("#wpush"), { set checked(v) { if (v) channels.add("push"); } });
+
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (step === 0 && !home.values.length) { toast(t("Выбери город, откуда летаешь")); return; }
+    if (step < steps.length - 1) { step++; show(); return; }
+    const chosen = new Set([...channels, ...(pr.telegram_chat_id ? ["telegram"] : [])]);
+    const body = { ...pr, home: home.values[0], lang: f.lang.value, passport: f.passport.value, visas: visas.values,
+      currency: f.currency.value, carry_on_bags: +readSeg(f, "bags"), report_time: f.report_time.value,
+      timezone: browserTz, channels: [...(chosen.size ? chosen : ["telegram"])], onboarded: true };
+    try {
+      PROFILE = await busy($("#wnext"), () => api("/api/profile", { method: "PUT", body }));
+      await resolveNames([PROFILE.home]);
+      applyStaticText();
+      location.hash = "#/search";
+    } catch (err) { toast(err.message); }
+  });
+  show();
+}
+
 // ---------- push notifications on this device ----------
 const b64ToBytes = (b64) => {
   const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
@@ -2721,9 +2820,11 @@ function route() {
   window.scrollTo(0, 0);
   if (!ME) return page === "register" ? pageRegister() : pageLogin();
   if (page === "login" || page === "register") { location.hash = "#/search"; return; }
+  if (PROFILE && PROFILE.onboarded === false && page !== "welcome") { location.hash = "#/welcome"; return; }
   document.body.classList.remove("auth-mode");
   $$(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === (page || "search")));
   const fail = (e) => { app.innerHTML = `<div class="wrap"><div class="alert">⚠️ ${esc(e.message)}</div></div>`; };
+  if (page === "welcome") return pageWelcome().catch(fail);
   if (page === "watches" && id === "new") return pageEditor(null).catch(fail);
   if (page === "watches" && id && sub === "edit") return pageEditor(+id).catch(fail);
   if (page === "watches" && id) return pageWatch(+id).catch(fail);

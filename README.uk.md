@@ -70,6 +70,19 @@ Client ID впиши в `.env` (`GOOGLE_CLIENT_ID` тощо), а секрет п
 64-бітна ОС із Docker. Скопіюй папку (без `secrets/`), створи `.env`, запусти `./scripts/init-secrets.sh` (на Linux він попросить sudo, щоб віддати файли користувачу контейнера), потім `docker compose up -d --build`.
 За зворотним проксі постав `F4C_BIND=127.0.0.1`, `TRUST_PROXY=1` і `PUBLIC_URL` з `https://`, щоб cookie входу були позначені як Secure, а OAuth-посилання вели куди треба.
 
+## Резервні копії
+
+Раз на добу застосунок пише стиснуту копію бази в `./backups` на хості (змонтована як `/backups`) і зберігає останні 14 (`BACKUP_KEEP`). Теку створює `scripts/init-secrets.sh` з власником-користувачем контейнера; якщо писати туди не можна, копії йдуть у volume з даними, і в лозі буде попередження. В адмінці видно останню копію і є кнопка «Зробити копію зараз».
+
+Відновити: зупини застосунок, розпакуй копію поверх бази й запусти знову:
+
+```bash
+docker compose stop f4c
+gunzip -c backups/f4c-2027-01-10.db.gz > f4c.db
+docker compose cp f4c.db f4c:/data/f4c.db && rm f4c.db
+docker compose start f4c
+```
+
 ## Тести
 
 ```bash

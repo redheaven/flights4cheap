@@ -30,6 +30,8 @@ def secret(name: str) -> str:
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", "/data")))
+    backup_dir: Path = field(default_factory=lambda: Path(_env("BACKUP_DIR", "/backups")))
+    backup_keep: int = field(default_factory=lambda: int(_env("BACKUP_KEEP", "14")))  # daily copies kept
     timezone: str = field(default_factory=lambda: _env("TZ", "America/Winnipeg"))
     report_time: time = field(default_factory=lambda: time.fromisoformat(_env("REPORT_TIME", "08:00")))
     public_url: str = field(default_factory=lambda: _env("PUBLIC_URL", "http://localhost:8080").rstrip("/"))

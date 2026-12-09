@@ -51,6 +51,19 @@ docker compose logs f4c | grep invite   # ссылка для регистрац
 
 64-битная Ubuntu с Docker. Скопируй папку (без `secrets/`), создай `.env`, запусти `./scripts/init-secrets.sh`: на Linux он попросит sudo, чтобы отдать файлы пользователю контейнера. Затем `docker compose up -d --build`. В `.env` должно быть `PUBLIC_URL=https://f4c.example.com`, иначе cookie входа не будут помечены как Secure, а OAuth-ссылки будут вести не туда.
 
+## Резервные копии
+
+Раз в сутки приложение пишет сжатую копию базы в `./backups` на хосте (смонтирована как `/backups`) и хранит последние 14 (`BACKUP_KEEP`). Папку создаёт `scripts/init-secrets.sh` с владельцем-пользователем контейнера; если писать туда нельзя, копии идут в volume с данными, и в логе будет предупреждение. В админке видна последняя копия и есть кнопка «Сделать копию сейчас».
+
+Восстановить: останови приложение, распакуй копию поверх базы и запусти снова:
+
+```bash
+docker compose stop f4c
+gunzip -c backups/f4c-2027-01-10.db.gz > f4c.db
+docker compose cp f4c.db f4c:/data/f4c.db && rm f4c.db
+docker compose start f4c
+```
+
 ## Тесты
 
 ```bash

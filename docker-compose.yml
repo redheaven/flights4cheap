@@ -14,6 +14,8 @@ services:
       - "${F4C_BIND:-0.0.0.0}:${F4C_PORT:-8080}:8080"
     volumes:
       - f4c-data:/data
+      # Daily database copies on the host, outside the data volume (create it owned by uid 10001).
+      - ./backups:/backups
     # Tokens are files under /run/secrets, never environment variables (see scripts/init-secrets.sh).
     secrets:
       - travelpayouts_token

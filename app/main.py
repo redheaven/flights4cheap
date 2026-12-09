@@ -21,6 +21,7 @@ from app.auth.service import AuthError, AuthService, LoginResult
 from app.auth.store import AuthStore, Session, User
 from app.avatar import parse_avatar
 from app.alerts import PriceAlerts
+from app.backup import Backups, pick_dir
 from app.cache import ApiCache, stale_used
 from app.config import Settings
 from app.context import current_is_admin, current_user
@@ -170,7 +171,9 @@ async def lifespan(app: FastAPI):
         setattr(app.state, key, value)
     auth.bootstrap()
     alerts = PriceAlerts(service, repo, store, notifiers_factory(s, client, repo, vapid), s.public_url)
-    tasks = [asyncio.create_task(reporter.loop()), asyncio.create_task(alerts.loop())]
+    backups = Backups(s.data_dir / "f4c.db", pick_dir(s.backup_dir, s.data_dir / "backups"), s.backup_keep)
+    app.state.backups = backups
+    tasks = [asyncio.create_task(reporter.loop()), asyncio.create_task(alerts.loop()), asyncio.create_task(backups.loop())]
     if bot:
         await bot.init()
         tasks.append(asyncio.create_task(bot.poll()))
@@ -476,6 +479,17 @@ class InviteIn(BaseModel):
 
 class DisableIn(BaseModel):
     disabled: bool
+
+
+@app.get("/api/admin/backup")
+def backup_status(request: Request, _: User = Depends(admin)):
+    return request.app.state.backups.status()
+
+
+@app.post("/api/admin/backup")
+async def backup_now(request: Request, _: User = Depends(admin)):
+    await request.app.state.backups.run()
+    return request.app.state.backups.status()
 
 
 @app.get("/api/admin/users")

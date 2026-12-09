@@ -2413,7 +2413,8 @@ async function pageAccount() {
 // ---------- admin: invites and users ----------
 async function pageAdmin() {
   if (!ME?.is_admin) { location.hash = "#/search"; return; }
-  const [users, invites, stats] = await Promise.all([api("/api/admin/users"), api("/api/admin/invites"), api("/api/admin/stats").catch(() => null)]);
+  const [users, invites, stats, bk] = await Promise.all([api("/api/admin/users"), api("/api/admin/invites"),
+    api("/api/admin/stats").catch(() => null), api("/api/admin/backup").catch(() => null)]);
   profileShell("admin").innerHTML = `<div>
     <div class="page-head"><div><h1>${t("Админка")}</h1><p>${t("Регистрация только по приглашениям. Ссылка действует 14 дней и один раз.")}</p></div></div>
     <div class="panel"><h2>${t("Сервисы")}</h2><div class="svc-status">${await servicePills()}</div></div>
@@ -2430,6 +2431,7 @@ async function pageAdmin() {
         ${u.id === ME.id ? "<span></span>" : `<button class="btn sm ${u.disabled ? "" : "ghost danger"}" data-dis="${u.id}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? t("Включить") : t("Отключить")}</button>`}
       </div>`).join("")}</div></div>
     ${stats ? cachePanel(stats) : ""}
+    ${bk ? backupPanel(bk) : ""}
     <div class="panel"><h2>${t("Приглашения")}</h2>
       <div class="table">${invites.length ? invites.map((i) => `<div class="trow">
         <div class="avatar">✉️</div><div><b>${esc(i.note || "—")}</b>${i.is_admin ? ' <span class="tag">admin</span>' : ""}<div class="hint" style="margin:0">${esc(i.created_at.slice(0, 10))}</div></div>
@@ -2444,11 +2446,26 @@ async function pageAdmin() {
     $("#cp").onclick = async () => { try { await navigator.clipboard.writeText(r.url); toast(t("Скопировано")); } catch { $(".invite-link input").select(); } };
   };
   app.onclick = async (e) => {
+    const bn = e.target.closest("[data-backup]");
+    if (bn) {
+      try { await busy(bn, () => api("/api/admin/backup", { method: "POST" })); toast(t("Копия базы сделана")); pageAdmin(); }
+      catch (err) { toast(err.message); }
+      return;
+    }
     const d = e.target.closest("[data-dis]");
     const r = e.target.closest("[data-rev]");
     if (d) { await api(`/api/admin/users/${d.dataset.dis}/disable`, { method: "POST", body: { disabled: d.dataset.v === "1" } }); pageAdmin(); }
     if (r) { await api(`/api/admin/invites/${r.dataset.rev}`, { method: "DELETE" }); pageAdmin(); }
   };
+}
+
+function backupPanel(b) {
+  const last = b.last ? t("Последняя: {d}, {kb} КБ. Хранятся последние {k}, сейчас {n}.", { d: esc(b.last_at.replace("T", " ")), kb: Math.round(b.last_bytes / 1024), k: b.keep, n: b.count })
+    : t("Копий ещё нет: первая появится в течение часа после запуска.");
+  return `<div class="panel"><h2>${t("Резервные копии базы")}</h2>
+    <p class="desc">${t("Раз в сутки сжатая копия базы (пользователи, подписки, история цен) в папке {dir}.", { dir: `<code>${esc(b.dir)}</code>` })}</p>
+    <p class="hint">${last}</p>
+    <button type="button" class="btn sm" data-backup>${t("Сделать копию сейчас")}</button></div>`;
 }
 
 function cachePanel(st) {
@@ -2824,7 +2841,7 @@ function route() {
   document.body.classList.remove("auth-mode");
   $$(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === (page || "search")));
   const fail = (e) => { app.innerHTML = `<div class="wrap"><div class="alert">⚠️ ${esc(e.message)}</div></div>`; };
-  if (page === "welcome") return pageWelcome().catch(fail);
+  if (page === "welcome") return PROFILE?.onboarded === false ? pageWelcome().catch(fail) : (location.hash = "#/search");
   if (page === "watches" && id === "new") return pageEditor(null).catch(fail);
   if (page === "watches" && id && sub === "edit") return pageEditor(+id).catch(fail);
   if (page === "watches" && id) return pageWatch(+id).catch(fail);

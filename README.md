@@ -72,6 +72,19 @@ The sign-in button appears once both are set.
 64-bit OS with Docker. Copy the folder (without `secrets/`), create `.env`, run `./scripts/init-secrets.sh` (on Linux it asks for sudo to hand the files to the container user), then `docker compose up -d --build`.
 Behind a reverse proxy, set `F4C_BIND=127.0.0.1`, `TRUST_PROXY=1` and an `https://` `PUBLIC_URL`, so sign-in cookies are marked Secure and OAuth links point to the right place.
 
+## Backups
+
+Once a day the app writes a compressed copy of the database to `./backups` on the host (mounted at `/backups`), keeping the last 14 (`BACKUP_KEEP`). `scripts/init-secrets.sh` creates the folder owned by the container user; if it isn't writable, copies go to the data volume and the log says so. The admin page shows the latest copy and has a "Back up now" button.
+
+To restore: stop the app, unpack a copy over the database and start again:
+
+```bash
+docker compose stop f4c
+gunzip -c backups/f4c-2027-01-10.db.gz > f4c.db
+docker compose cp f4c.db f4c:/data/f4c.db && rm f4c.db
+docker compose start f4c
+```
+
 ## Tests
 
 ```bash

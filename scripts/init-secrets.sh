@@ -39,4 +39,10 @@ if [ "$LINUX" = 1 ]; then
 else
   chmod 600 secrets/*
 fi
-echo "secrets ready in $(pwd)/secrets"
+# Daily database copies land here (mounted at /backups); Docker would create it root-owned and unwritable.
+mkdir -p backups
+if [ "$LINUX" = 1 ]; then
+  sudo chown 10001:10001 backups
+  sudo chmod 700 backups
+fi
+echo "secrets ready in $(pwd)/secrets, backups go to $(pwd)/backups"

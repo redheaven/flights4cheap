@@ -113,6 +113,7 @@ def offer_view(o: Offer, places: Places, passengers: int = 1) -> dict:
         "return_stops": o.return_stops,
         "stops_text": stops_text(o, places),
         "legs": legs_view(o, places),
+        "bag_fee": o.bag_fee, "bag_fee_text": money(o.bag_fee, o.currency) if o.bag_fee else "",
         "duration_minutes": o.duration_minutes,
         "duration_text": duration(o.duration_minutes),
         "book_url": aviasales_url(o, passengers),

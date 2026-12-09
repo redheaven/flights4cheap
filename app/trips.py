@@ -53,6 +53,7 @@ class TripService:
         self.visa_table = None  # Passport Index data, set at startup
         self.router = EstimateRouter()  # ground legs; Transitous in production
         self.fx: Rates = FixedRates()  # live rates in production
+        self.flights = None  # FlightService, for the free fare sources (cache, low-cost airlines)
 
     # --- queries -----------------------------------------------------------
     def _exclusions(self, profile: Profile) -> tuple[str, ...]:
@@ -140,6 +141,63 @@ class TripService:
         view = self.results_view(await self.google.flights(q, departure_token), profile)
         view["profile"] = {"min_layover": duration(profile.min_layover_minutes), "bags": profile.carry_on_bags}
         return view
+
+    async def _cheapest_google(self, origin: str, dests: list[str], depart: date, ret: date | None, adults: int,
+                               currency: str) -> tuple[float | None, str]:
+        """Cheapest itinerary that fits the profile's rules (any, if none does), and Google's link for it."""
+        v = await self.check_flights(origin, dests, depart, ret, adults, currency)
+        prices = [i["price"] for i in v["itineraries"] if i["ok"] and i["price"]] or \
+                 [i["price"] for i in v["itineraries"] if i["price"]]
+        return (min(prices) if prices else None), v.get("google_url", "")
+
+    async def _cheapest_free(self, origin: str, dests: list[str], depart: date, ret: date | None, adults: int,
+                             currency: str) -> float | None:
+        nights = (ret - depart).days if ret else 0
+        p = SearchParams(origins=[origin], destinations=dests, trip_type="round_trip" if ret else "one_way",
+                         depart_from=depart, depart_to=depart, min_nights=nights, max_nights=nights,
+                         passengers=adults, currency=currency)
+        try:
+            offers = await self.flights.search(p)
+        except (SourceError, SearchTooBroad):
+            return None
+        return min((o.price for o in offers), default=None)
+
+    async def nearby(self, origin: str, dests: list[str], depart: date, ret: date | None, adults: int = 1,
+                     currency: str = "cad", google: bool = False) -> dict:
+        """The same trip from bigger airports within driving range, counting the drive and parking.
+
+        Free sources (fare cache, low-cost airlines) by default; Google Flights, one query per airport, when asked."""
+        per_cad = await self.fx.rate("cad", currency)
+        nights = (ret - depart).days if ret else None
+        alts = geo.departure_alternatives(self.places, origin)
+
+        async def price(code: str) -> tuple[float | None, str]:
+            if google:
+                return await self._cheapest_google(code, dests, depart, ret, adults, currency)
+            return await self._cheapest_free(code, dests, depart, ret, adults, currency), ""
+
+        results = await asyncio.gather(price(origin), *(price(a.airport.code) for a in alts), return_exceptions=True)
+        ok = lambda r: r if not isinstance(r, BaseException) else (None, "")  # noqa: E731
+        (home_pp, home_url), rest = ok(results[0]), [ok(r) for r in results[1:]]
+        home_total = home_pp * adults if home_pp else None
+        options = []
+        for alt, (pp, url) in zip(alts, rest):
+            city, cc = self._place(alt.airport.code)
+            ground = round(geo.drive_cost_cad(alt.km, nights) * per_cad)
+            total = pp * adults + ground if pp else None
+            options.append({
+                "airport": alt.airport.code, "city": city, "flag": flag(cc), "km": alt.km,
+                "drive_text": duration(alt.minutes), "ground": ground, "ground_text": money(ground, currency),
+                "flight_pp": pp, "flight_text": money(pp, currency) if pp else "",
+                "total": total, "total_text": money(total, currency) if total else "",
+                "saving": round(home_total - total) if total and home_total else None,
+                "saving_text": money(home_total - total, currency) if total and home_total and home_total > total else "",
+                "google_url": url,
+            })
+        options.sort(key=lambda o: (o["total"] is None, o["total"] or 0))
+        return {"home": {"airport": origin, "price": home_pp, "total": home_total,
+                         "total_text": money(home_total, currency) if home_total else "", "google_url": home_url},
+                "options": options, "google": google, "parking_per_day": money(round(geo.PARKING_CAD_PER_DAY * per_cad), currency)}
 
     # Door-to-door ranking: a dollar is a dollar, an hour on the road is worth VALUE_OF_HOUR, a change TRANSFER_COST.
     VALUE_OF_HOUR = 20

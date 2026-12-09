@@ -42,6 +42,7 @@ class SearchParams(BaseModel):
     passengers: int = Field(1, ge=1, le=9)
     origin_radius_km: int = Field(0, ge=0, le=500)  # also fly from nearby airports, cheapest wins
     dest_radius_km: int = Field(0, ge=0, le=500)
+    bags: Literal["none", "cabin", "checked"] = "none"  # low-cost fares get the airline's bag fee added
 
     @field_validator(
         "origins", "destinations", "exclude_destinations", "countries",
@@ -190,6 +191,7 @@ class Offer:
     link: str = ""
     source: str = ""
     legs: tuple[Leg, ...] = ()  # set for self-transfer: every flight to book, outbound then return
+    bag_fee: float = 0  # per passenger, already in price: the low-cost airline's typical bag fee
 
     @property
     def airlines(self) -> set[str]:

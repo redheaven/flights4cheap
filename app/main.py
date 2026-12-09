@@ -133,6 +133,7 @@ async def lifespan(app: FastAPI):
         trips.fx = fx
     service = FlightService(source, places, repo, trips=trips)
     trips.flights = service
+    service.fx = trips.fx
     service.tours = TourService(service, google, places)
     if not s.demo_mode:
         service.tours.sunwing = SunwingDestinations(client, api_cache)

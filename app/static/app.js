@@ -254,12 +254,21 @@ function chipInput({ values = [], label, search, placeholder = "", freeText = fa
 }
 
 // ---------- params form (shared by search, dates and watch editor) ----------
+// What luggage the traveller takes: low-cost fares then include the airline's fee for it.
+const defaultBags = () => (PROFILE?.carry_on_bags ? "cabin" : "none");
+function bagSelect(value, attrs) {
+  const v = value || defaultBags();
+  return `<select class="input" ${attrs} title="${t("Багаж: у лоукостеров к цене добавится их сбор")}">${[
+    ["none", t("Без багажа")], ["cabin", t("С ручной кладью")], ["checked", t("С чемоданом")]]
+    .map(([k, l]) => `<option value="${k}"${k === v ? " selected" : ""}>🧳 ${l}</option>`).join("")}</select>`;
+}
+
 function defaultParams() {
   return {
     origins: [PROFILE?.home || "YWG"], destinations: [], exclude_destinations: [], countries: [], exclude_countries: [],
     trip_type: "round_trip", depart_from: addDays(7), depart_to: addDays(90), min_nights: 3, max_nights: 14,
     depart_weekdays: [], return_weekdays: [], max_stops: null, max_duration_hours: null, max_price: null,
-    airlines_include: [], airlines_exclude: [], currency: myCurrency(), passengers: 1,
+    airlines_include: [], airlines_exclude: [], currency: myCurrency(), passengers: 1, bags: defaultBags(),
   };
 }
 
@@ -286,6 +295,7 @@ function paramsForm(p, { mode, submitLabel = t("Найти"), hideTrip = false }
       ${seg("trip", [["round_trip", t("Туда-обратно")], ["one_way", t("В одну сторону")]], p.trip_type)}
       <select class="input" data-k="passengers" title="${t("Пассажиры")}">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === p.passengers ? "selected" : ""}>${npl(n, "passenger")}</option>`).join("")}</select>
       <select class="input" data-k="currency" title="${t("Валюта")}">${CURRENCIES.map((c) => `<option value="${c}" ${c === p.currency ? "selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select>
+      ${bagSelect(p.bags, 'data-k="bags"')}
       ${isSearch ? `<button type="button" class="btn ghost sm more-toggle">${icon("sliders")} ${t("Ещё фильтры")} <span class="count"></span></button>` : ""}
     </div>
     <div class="fields">
@@ -360,6 +370,7 @@ function paramsForm(p, { mode, submitLabel = t("Найти"), hideTrip = false }
       max_duration_hours: num("max_duration_hours"), max_price: num("max_price"),
       airlines_include: ci.airlines_include.values, airlines_exclude: ci.airlines_exclude.values,
       currency: $('[data-k="currency"]', el).value, passengers: Number($('[data-k="passengers"]', el).value),
+      bags: $('[data-k="bags"]', el).value,
       origin_radius_km: num("origin_radius_km") ?? 0, dest_radius_km: num("dest_radius_km") ?? 0,
     };
   }
@@ -388,6 +399,7 @@ function card(o, { deal = false, i = 0 } = {}) {
     o.stops_text ? `<span class="tag${o.stops === 0 && o.return_stops === 0 ? " good" : ""}">${esc(o.stops_text)}</span>` : "",
     o.duration_text ? `<span class="tag">⏱ ${esc(o.duration_text)}</span>` : "",
     o.airline_name ? `<span class="tag" title="${esc(o.airline)} ${esc(o.flight_number)}">${esc(o.airline_name)}</span>` : "",
+    o.bag_fee_text ? `<span class="tag" title="${t("Типичный сбор авиакомпании за багаж, уже в цене; точная сумма зависит от даты")}">🧳 ${t("багаж ≈ {p}", { p: esc(o.bag_fee_text) })}</span>` : "",
     deal && o.lowest_text ? `<span class="tag">${t("мин. {p}", { p: esc(o.lowest_text) })}</span>` : "",
   ].join("");
   return `
@@ -585,6 +597,7 @@ function pageSearch() {
           <span data-show="exact">${seg("trip", [["round_trip", t("Туда-обратно")], ["one_way", t("В одну сторону")]], s.trip)}</span>
           <select class="input" name="adults">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${n === s.adults ? " selected" : ""}>${npl(n, "passenger")}</option>`).join("")}</select>
           <select class="input" name="currency">${CURRENCIES.map((c) => `<option value="${c}"${c === s.currency ? " selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select>
+          ${bagSelect(s.bags, 'name="bags"')}
         </div>
         <div class="fields findf">
           <div class="field" data-slot="origin"><span class="lbl">${t("Откуда")}</span></div>
@@ -641,7 +654,7 @@ function pageSearch() {
   function read() {
     return { origin: origin.values[0] || PROFILE?.home || "YWG", destinations: dests.values.slice(0, 3), mode: mode(), trip: trip(),
       depart: f.depart.value, ret: f.ret.value, depart_from: f.from.value, depart_to: f.to.value,
-      nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value };
+      nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value, bags: f.bags.value };
   }
 
   async function runExact(q) {
@@ -657,7 +670,7 @@ function pageSearch() {
       origin: q.origin, dest: d, depart: q.depart, ret: rt ? q.ret : null, adults: q.adults, currency: q.currency })));
     // The same day through the free sources: Ryanair, Wizz, self-transfers and the fare cache.
     const params = { ...defaultParams(), origins: [q.origin], destinations: q.destinations, trip_type: q.trip,
-      depart_from: q.depart, depart_to: q.depart, min_nights: nights, max_nights: nights, passengers: q.adults, currency: q.currency };
+      depart_from: q.depart, depart_to: q.depart, min_nights: nights, max_nights: nights, passengers: q.adults, currency: q.currency, bags: q.bags };
     const cheap = api("/api/search?group=false", { method: "POST", body: params }).then((data) => {
       $("#fcheap").innerHTML = staleNote(data.stale_since) + (data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>`
         : `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`);

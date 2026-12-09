@@ -6,12 +6,13 @@ import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app import analysis, filters, geo
+from app import analysis, bags, filters, geo
 from app.i18n import tr
 from app.db import Repository
 from app.models import Deal, Offer, PriceStats, SearchParams, Watch
 from app.places import Places
 from app.sources import PriceSource, SourceError, SourceQuery
+from app.sources.fx import FixedRates, Rates
 
 MAX_CALLS_PER_SEARCH = 80
 
@@ -39,6 +40,7 @@ class FlightService:
         self.repo = repo
         self.trips = trips  # TripService, optional: verifies top fares in Google Flights
         self.tours = None  # TourService, optional: package holidays for tour watches
+        self.fx: Rates = FixedRates()  # live rates in production; for bag fees in other currencies
         self._sem = asyncio.Semaphore(concurrency)
 
     def _queries(self, p: SearchParams) -> list[SourceQuery]:
@@ -81,6 +83,8 @@ class FlightService:
         if errors and not offers:
             raise SourceError(errors[0])
         extra = frozenset(q.destination for q in self._queries(p) if q.destination)
+        # Before filtering, so the max price and the cheapest-first order see the real cost.
+        offers = await bags.with_bag_fees(offers, p.bags, self.fx, p.currency)
         return filters.apply(offers, p, self.places, extra)
 
     async def _run_tours(self, watch: Watch, now: datetime, record: bool) -> WatchResult:

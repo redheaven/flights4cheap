@@ -132,6 +132,7 @@ async def lifespan(app: FastAPI):
         trips.router = TransitousRouter(client, api_cache)
         trips.fx = fx
     service = FlightService(source, places, repo, trips=trips)
+    trips.flights = service
     service.tours = TourService(service, google, places)
     if not s.demo_mode:
         service.tours.sunwing = SunwingDestinations(client, api_cache)
@@ -680,6 +681,25 @@ def profile_hints(request: Request, user: User = Depends(me)):
             summary[r["kind"]] += 1
     return {"hubs": hubs, "countries": countries, "summary": summary, "updated": table.updated if table else "",
             "source": "Passport Index (passportindex.org), MIT"}
+
+
+class NearbyIn(BaseModel):
+    origin: str
+    destinations: list[str] = Field(..., min_length=1, max_length=3)
+    depart: date
+    return_date: date | None = None
+    adults: int = Field(1, ge=1, le=9)
+    currency: str = Field("cad", pattern=r"^[a-zA-Z]{3}$")
+    google: bool = False  # one Google Flights query per airport; otherwise only the free sources
+
+
+@app.post("/api/nearby")
+async def nearby_airports(request: Request, body: NearbyIn, user: User = Depends(me)):
+    if body.return_date and body.return_date <= body.depart:
+        raise HTTPException(400, tr("Дата возврата раньше вылета"))
+    return await with_staleness(_trips(request).nearby(
+        body.origin.upper(), [d.upper() for d in body.destinations], body.depart, body.return_date,
+        body.adults, body.currency.lower(), body.google))
 
 
 @app.post("/api/flights/check")

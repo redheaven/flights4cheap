@@ -929,3 +929,14 @@ body.auth-mode .topbar { display: none; }
 .find-dest .toolbar h2 .sub { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 8px; }
 .find-flights { display: grid; gap: 12px; }
 .alert.stale { margin-bottom: 14px; }
+
+/* Nearby departure airports */
+.near-list { display: grid; gap: 8px; }
+.near-row { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 12px 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.near-row.win { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.near-where small, .near-price small { display: block; color: var(--muted); font-size: 12px; }
+.near-where .code { color: var(--accent); font-weight: 800; font-size: 12px; }
+.near-price { text-align: right; }
+.near-act { display: flex; gap: 6px; align-items: center; }
+@media (max-width: 640px) { .near-row { grid-template-columns: 1fr; } .near-price { text-align: left; } }

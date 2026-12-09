@@ -123,3 +123,52 @@ def ground_leg(places: Places, airport: Airport, city_code: str, km: float) -> G
                  f"&destination={quote_plus(city_name)}&travelmode=transit",
         rome2rio_url=f"https://www.rome2rio.com/map/{quote_plus(airport.name)}/{quote_plus(city_name)}",
     )
+
+
+# Driving to a bigger airport instead of flying from home (Winnipeg -> Minneapolis, Fargo, Grand Forks).
+DRIVE_KMH = 85  # highway average with a stop or two
+CAR_CAD_PER_KM = 0.15  # fuel and wear for the whole car, not per person
+PARKING_CAD_PER_DAY = 15
+
+
+@dataclass(frozen=True)
+class DriveOption:
+    airport: Airport
+    km: float  # by road
+    minutes: int  # one way
+
+
+def departure_alternatives(places: Places, origin: str, radius_km: float = 800, limit: int = 3) -> list[DriveOption]:
+    """Airports within driving range worth the drive, one per city, best first: size matters more than distance
+    (a hub 700 km away often beats a regional field next door).
+
+    Worth it means bigger than home, or across a border, where fares differ (US airports near Winnipeg);
+    a smaller airport in the same country (northern regional strips) has nothing cheaper to offer."""
+    home = places.airport(origin)
+    home_city = home.city_code if home else origin
+    home_size = places.importance(home.code if home else origin)
+    home_country = places.country_of(home_city)
+    c = places.city(home_city)
+    lat, lon = (c.lat, c.lon) if c and c.lat is not None else ((home.lat, home.lon) if home else (None, None))
+    if lat is None:
+        return []
+    best: dict[str, tuple[float, Airport, float]] = {}
+    for a in places.airports():
+        size = places.importance(a.code)
+        if a.city_code == home_city or size < 8 or (size < home_size and a.country_code == home_country):
+            continue
+        d = km_between(lat, lon, a.lat, a.lon)
+        if d > radius_km:
+            continue
+        score = math.log1p(places.importance(a.code)) - d / 300
+        if a.city_code not in best or score > best[a.city_code][0]:
+            best[a.city_code] = (score, a, d)
+    picked = sorted(best.values(), key=lambda x: -x[0])[:limit]
+    return [DriveOption(a, round(d * 1.2), int(d * 1.2 / DRIVE_KMH * 60)) for _, a, d in picked]
+
+
+def drive_cost_cad(road_km: float, nights: int | None) -> float:
+    """Driving there and back plus parking for the trip; one way means a drop-off, so just the drive."""
+    if nights is None:
+        return round(road_km * 2 * CAR_CAD_PER_KM)  # someone drives you and comes back
+    return round(road_km * 2 * CAR_CAD_PER_KM + PARKING_CAD_PER_DAY * (nights + 1))

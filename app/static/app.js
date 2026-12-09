@@ -554,6 +554,22 @@ function findState() {
   return s;
 }
 
+function nearbyHtml(r) {
+  const home = r.home.total_text ? t("из дома {p}", { p: esc(r.home.total_text) }) : t("из дома цены нет");
+  const rows = r.options.map((o) => `<div class="near-row${o.saving > 0 ? " win" : ""}">
+      <div class="near-where"><b>${o.flag} ${esc(o.city)}</b> <span class="code">${o.airport}</span>
+        <small>🚗 ${esc(o.drive_text)} · ${o.km} ${t("км")} · ${t("дорога и парковка {p}", { p: esc(o.ground_text) })}</small></div>
+      <div class="near-price">${o.total_text ? `<b>${esc(o.total_text)}</b><small>${t("перелёт {p} с человека", { p: esc(o.flight_text) })}</small>` : `<small>${t("цен нет")}</small>`}</div>
+      <div class="near-act">${o.saving_text ? `<span class="tag good">−${esc(o.saving_text)}</span>` : ""}
+        ${o.google_url ? `<a class="btn sm" href="${esc(o.google_url)}" target="_blank" rel="noopener">Google ${icon("ext")}</a>` : ""}
+        <button type="button" class="btn sm ghost" data-from="${o.airport}">${t("Искать отсюда")}</button></div>
+    </div>`).join("");
+  return `<div class="toolbar"><h2>${t("Соседние аэропорты")} <span class="sub">${home} · ${r.google ? t("цены Google Flights") : t("цены из кэша и лоукостеров")}</span></h2>
+      ${r.google ? "" : `<button type="button" class="btn sm dark" data-near-google>${t("Сравнить по Google ({n} запроса)", { n: r.options.length + 1 })}</button>`}</div>
+    <p class="hint">${t("Итог за всех пассажиров: перелёт плюс машина туда и обратно (бензин и износ) и парковка {p} в день.", { p: esc(r.parking_per_day) })}</p>
+    <div class="near-list">${rows}</div>`;
+}
+
 function pageSearch() {
   const s = findState();
   app.innerHTML = `
@@ -635,7 +651,8 @@ function pageSearch() {
     res.innerHTML = q.destinations.map((d, i) => `<section class="find-dest">
         <div class="toolbar"><h2>${esc(names.get(d)?.name || d)} <span class="sub">${q.origin} → ${d} · ${fmtDay(q.depart)}${rt ? ` → ${fmtDay(q.ret)}` : ""}</span></h2></div>
         <div class="find-flights" id="ff${i}"></div></section>`).join("")
-      + `<section class="find-dest"><div class="toolbar"><h2>${t("Лоукостеры и стыковки")} <span class="sub">${t("без расхода запросов Google")}</span></h2></div><div id="fcheap">${skeletons(3)}</div></section>`;
+      + `<section class="find-dest"><div class="toolbar"><h2>${t("Лоукостеры и стыковки")} <span class="sub">${t("без расхода запросов Google")}</span></h2></div><div id="fcheap">${skeletons(3)}</div></section>`
+      + `<section class="find-dest" id="fnear"></section>`;
     const flights = Promise.all(q.destinations.map((d, i) => mountFlights($(`#ff${i}`), {
       origin: q.origin, dest: d, depart: q.depart, ret: rt ? q.ret : null, adults: q.adults, currency: q.currency })));
     // The same day through the free sources: Ryanair, Wizz, self-transfers and the fare cache.
@@ -645,7 +662,28 @@ function pageSearch() {
       $("#fcheap").innerHTML = staleNote(data.stale_since) + (data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>`
         : `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`);
     }).catch((e) => { $("#fcheap").innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`; });
-    await busy($('button[type="submit"]', f), () => Promise.all([flights, cheap]));
+    const near = loadNearby(q, false);
+    await busy($('button[type="submit"]', f), () => Promise.all([flights, cheap, near]));
+  }
+
+  // The same trip from bigger airports within a drive (Minneapolis, Fargo for Winnipeg), drive and parking counted.
+  async function loadNearby(q, google) {
+    const box = $("#fnear");
+    if (!box) return;
+    const body = { origin: q.origin, destinations: q.destinations, depart: q.depart, return_date: q.trip === "round_trip" ? q.ret : null,
+      adults: q.adults, currency: q.currency, google };
+    if (google) box.querySelector(".near-list").innerHTML = skeletons(2);
+    try {
+      const r = await api("/api/nearby", { method: "POST", body });
+      if (!r.options.length) { box.innerHTML = ""; return; }
+      box.innerHTML = nearbyHtml(r);
+      box.querySelector("[data-near-google]")?.addEventListener("click", () => loadNearby(q, true));
+      box.querySelectorAll("[data-from]").forEach((b) => b.addEventListener("click", () => {
+        origin.values = [b.dataset.from];
+        run();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }));
+    } catch (e) { box.innerHTML = ""; }
   }
 
   async function runFlex(q) {

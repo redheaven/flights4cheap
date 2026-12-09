@@ -594,7 +594,7 @@ function pageSearch() {
       <form class="search-card find" autocomplete="off">
         <div class="find-top">
           ${seg("mode", [["exact", t("Точные даты")], ["flex", t("Гибкие даты")]], s.mode)}
-          <span data-show="exact">${seg("trip", [["round_trip", t("Туда-обратно")], ["one_way", t("В одну сторону")]], s.trip)}</span>
+          <span data-show="exact">${seg("trip", [["round_trip", t("Туда-обратно")], ["open_jaw", t("Разные города")], ["one_way", t("В одну сторону")]], s.trip)}</span>
           <select class="input" name="adults">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${n === s.adults ? " selected" : ""}>${npl(n, "passenger")}</option>`).join("")}</select>
           <select class="input" name="currency">${CURRENCIES.map((c) => `<option value="${c}"${c === s.currency ? " selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select>
           ${bagSelect(s.bags, 'name="bags"')}
@@ -602,6 +602,7 @@ function pageSearch() {
         <div class="fields findf">
           <div class="field" data-slot="origin"><span class="lbl">${t("Откуда")}</span></div>
           <div class="field" data-slot="dests"><span class="lbl">${t("Куда")}</span></div>
+          <div class="field" data-slot="back" data-show="oj"><span class="lbl">${t("Обратно из")}</span></div>
           <div class="field" data-show="exact"><span class="lbl">${t("Даты")}</span>
             <div class="duo"><input type="date" name="depart" data-range="find" value="${s.depart}"><span data-show="rt">—</span><input type="date" name="ret" data-range="find" value="${s.ret}" data-show="rt"></div></div>
           <div class="field" data-show="flex"><span class="lbl">${t("Вылет между")}</span>
@@ -619,18 +620,21 @@ function pageSearch() {
   const dests = chipInput({ values: s.destinations, label: placeLabel, search: placeSearch, placeholder: t("Например, Los Angeles") });
   $('[data-slot="origin"]', f).append(origin.el);
   $('[data-slot="dests"]', f).append(dests.el);
-  resolveNames([s.origin, ...s.destinations]).then(() => { origin.redraw(); dests.redraw(); });
+  const back = chipInput({ values: s.return_from ? [s.return_from] : [], label: placeLabel, search: placeSearch, placeholder: t("Например, San Francisco"), single: true });
+  $('[data-slot="back"]', f).append(back.el);
+  resolveNames([s.origin, ...s.destinations, ...(s.return_from ? [s.return_from] : [])]).then(() => { origin.redraw(); dests.redraw(); back.redraw(); });
   const res = $("#fres");
   const nightsSel = () => $$("#nights .on").map((b) => +b.dataset.n);
   const mode = () => readSeg(f, "mode") || "exact";
   const trip = () => readSeg(f, "trip") || "round_trip";
 
   function layout() {
-    const m = mode(), rt = m === "flex" || trip() === "round_trip";
+    const m = mode(), oj = m === "exact" && trip() === "open_jaw", rt = m === "flex" || trip() !== "one_way";
     $$("[data-show]", f).forEach((el) => {
       const k = el.dataset.show;
-      el.hidden = k === "rt" ? !rt : k !== m;
+      el.hidden = k === "rt" ? !rt : k === "oj" ? !oj : k !== m;
     });
+    f.classList.toggle("oj", oj);
     // Google queries this search will make; repeats within 6 hours come from the cache.
     const n = Math.max(1, dests.values.length) * (m === "flex" ? Math.max(1, nightsSel().length) : 1);
     $("#cost").textContent = t("Это {n} запрос(а) к Google. Повтор того же поиска в течение 6 часов бесплатный.", { n });
@@ -654,28 +658,40 @@ function pageSearch() {
   function read() {
     return { origin: origin.values[0] || PROFILE?.home || "YWG", destinations: dests.values.slice(0, 3), mode: mode(), trip: trip(),
       depart: f.depart.value, ret: f.ret.value, depart_from: f.from.value, depart_to: f.to.value,
-      nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value, bags: f.bags.value };
+      nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value, bags: f.bags.value,
+      return_from: back.values[0] || "" };
   }
 
   async function runExact(q) {
-    const rt = q.trip === "round_trip";
+    const oj = q.trip === "open_jaw", rt = q.trip !== "one_way";
+    if (oj && !q.return_from) { res.innerHTML = `<div class="alert">⚠️ ${t("Укажи, из какого города летишь обратно")}</div>`; return; }
     if (rt && q.ret <= q.depart) { res.innerHTML = `<div class="alert">⚠️ ${t("Дата возвращения должна быть позже вылета")}</div>`; return; }
     const nights = rt ? Math.round((fromIso(q.ret) - fromIso(q.depart)) / 86400000) : 0;
+    const backName = oj ? ` · ${t("обратно из {c}", { c: esc(names.get(q.return_from)?.name || q.return_from) })}` : "";
     res.innerHTML = q.destinations.map((d, i) => `<section class="find-dest">
-        <div class="toolbar"><h2>${esc(names.get(d)?.name || d)} <span class="sub">${q.origin} → ${d} · ${fmtDay(q.depart)}${rt ? ` → ${fmtDay(q.ret)}` : ""}</span></h2></div>
+        <div class="toolbar"><h2>${esc(names.get(d)?.name || d)} <span class="sub">${q.origin} → ${d} · ${fmtDay(q.depart)}${rt ? ` → ${fmtDay(q.ret)}` : ""}${backName}</span></h2></div>
         <div class="find-flights" id="ff${i}"></div></section>`).join("")
       + `<section class="find-dest"><div class="toolbar"><h2>${t("Лоукостеры и стыковки")} <span class="sub">${t("без расхода запросов Google")}</span></h2></div><div id="fcheap">${skeletons(3)}</div></section>`
-      + `<section class="find-dest" id="fnear"></section>`;
+      + (oj ? "" : `<section class="find-dest" id="fnear"></section>`);
     const flights = Promise.all(q.destinations.map((d, i) => mountFlights($(`#ff${i}`), {
-      origin: q.origin, dest: d, depart: q.depart, ret: rt ? q.ret : null, adults: q.adults, currency: q.currency })));
-    // The same day through the free sources: Ryanair, Wizz, self-transfers and the fare cache.
-    const params = { ...defaultParams(), origins: [q.origin], destinations: q.destinations, trip_type: q.trip,
-      depart_from: q.depart, depart_to: q.depart, min_nights: nights, max_nights: nights, passengers: q.adults, currency: q.currency, bags: q.bags };
-    const cheap = api("/api/search?group=false", { method: "POST", body: params }).then((data) => {
-      $("#fcheap").innerHTML = staleNote(data.stale_since) + (data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>`
-        : `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`);
+      origin: q.origin, dest: d, depart: q.depart, ret: rt ? q.ret : null, return_from: oj ? q.return_from : "",
+      adults: q.adults, currency: q.currency })));
+    // The same days through the free sources: Ryanair, Wizz, self-transfers and the fare cache.
+    // Open jaw is two one-way trips there.
+    const one = (from, to, day, trip, n) => api("/api/search?group=false", { method: "POST", body: { ...defaultParams(),
+      origins: [from], destinations: to, trip_type: trip, depart_from: day, depart_to: day, min_nights: n, max_nights: n,
+      passengers: q.adults, currency: q.currency, bags: q.bags } });
+    const legs = oj ? [one(q.origin, q.destinations, q.depart, "one_way", 0), one(q.return_from, [q.origin], q.ret, "one_way", 0)]
+      : [one(q.origin, q.destinations, q.depart, q.trip, nights)];
+    const cheap = Promise.all(legs).then((parts) => {
+      const block = (data) => data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>` : "";
+      const stale = staleNote(parts.map((x) => x.stale_since).filter(Boolean).sort()[0]);
+      const html = oj
+        ? [[t("Туда"), parts[0]], [t("Обратно"), parts[1]]].map(([h, d]) => block(d) ? `<div class="section-title">${h}</div>${block(d)}` : "").join("")
+        : block(parts[0]);
+      $("#fcheap").innerHTML = stale + (html || `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`);
     }).catch((e) => { $("#fcheap").innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`; });
-    const near = loadNearby(q, false);
+    const near = oj ? null : loadNearby(q, false);
     await busy($('button[type="submit"]', f), () => Promise.all([flights, cheap, near]));
   }
 
@@ -1169,7 +1185,7 @@ function wireDrawer(dr, { adults = 1, currency = "cad" } = {}) {
 async function mountFlights(box, o) {
   const rt = !!o.ret;
   const body = { origin: o.origin, destinations: [o.dest], depart: o.depart, return_date: o.ret || null,
-    adults: o.adults || 1, currency: o.currency || "cad", max_stops: o.max_stops ?? null };
+    adults: o.adults || 1, currency: o.currency || "cad", max_stops: o.max_stops ?? null, return_from: o.return_from || "" };
   const { history, show } = wireDrawer({ body: box }, body);
 
   box.addEventListener("click", async (e) => {

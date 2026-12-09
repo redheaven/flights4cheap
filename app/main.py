@@ -631,6 +631,7 @@ class CheckIn(BaseModel):
     currency: str = "cad"
     max_stops: int | None = Field(None, ge=0, le=3)
     departure_token: str = ""
+    return_from: str = Field("", max_length=4)  # open jaw: fly back from another city
 
 
 class PlaceIn(BaseModel):
@@ -711,7 +712,7 @@ async def check_flights(request: Request, body: CheckIn, user: User = Depends(me
         raise HTTPException(400, tr("Дата возврата раньше вылета"))
     return await with_staleness(_trips(request).check_flights(
         body.origin.upper(), [d.upper() for d in body.destinations], body.depart, body.return_date,
-        body.adults, body.currency, body.max_stops, body.departure_token))
+        body.adults, body.currency, body.max_stops, body.departure_token, body.return_from.upper()))
 
 
 async def _run_plan(request: Request, body: PlanIn) -> dict:

@@ -65,8 +65,9 @@ class TripService:
         return tuple(sorted(blocked)[:40])
 
     def query(self, origin: str, destinations: list[str], depart: date, ret: date | None, adults: int,
-              currency: str, max_stops: int | None, profile: Profile) -> FlightQuery:
+              currency: str, max_stops: int | None, profile: Profile, return_from: str = "") -> FlightQuery:
         return FlightQuery(
+            return_from=",".join(self.places.airports_of(return_from)) if return_from and ret else "",
             origin=",".join(self.places.airports_of(origin)),
             destinations=tuple(dict.fromkeys(a for d in destinations for a in self.places.airports_of(d))),
             depart=depart, return_date=ret, adults=adults,
@@ -135,9 +136,10 @@ class TripService:
 
     # --- use cases ---------------------------------------------------------
     async def check_flights(self, origin: str, destinations: list[str], depart: date, ret: date | None, adults: int = 1,
-                            currency: str = "cad", max_stops: int | None = None, departure_token: str = "") -> dict:
+                            currency: str = "cad", max_stops: int | None = None, departure_token: str = "",
+                            return_from: str = "") -> dict:
         profile = self.repo.get_profile(current_user.get())
-        q = self.query(origin, destinations, depart, ret, adults, currency, max_stops, profile)
+        q = self.query(origin, destinations, depart, ret, adults, currency, max_stops, profile, return_from)
         view = self.results_view(await self.google.flights(q, departure_token), profile)
         view["profile"] = {"min_layover": duration(profile.min_layover_minutes), "bags": profile.carry_on_bags}
         return view

@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -276,6 +277,15 @@ async def _too_broad(_: Request, exc: SearchTooBroad):
 @app.exception_handler(AuthError)
 async def _auth_error(_: Request, exc: AuthError):
     return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(_: Request, exc: RequestValidationError):
+    """422 with where and why, but never the submitted values: FastAPI's default echoes them back, which
+    returns passwords to the sender's logs and crashes (500) on binary bodies it can't turn into text."""
+    errors = [{"loc": [str(x) for x in e.get("loc", ())], "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))}
+              for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 # --- auth ------------------------------------------------------------------------

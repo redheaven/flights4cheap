@@ -10,7 +10,10 @@ import httpx
 from app.auth.store import AuthStore
 from app.db import Repository
 from app.i18n import day_month, tr, using
+from app.bot_commands import FIND, WATCHES, find_reply, help_text, parse_find
+from app.context import acting_as
 from app.journal import record_outcome
+from app.models import WatchIn
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +37,10 @@ class TelegramBot:
         self._repo = repo
         self._places = places
         self.username = ""
+        self.flights = None  # FlightService and TripService, for /find; set at startup
+        self.trips = None
+        self.public_url = ""
+        self._tasks: set[asyncio.Task] = set()
 
     async def _call(self, method: str, **params) -> dict:
         try:
@@ -46,6 +53,13 @@ class TelegramBot:
     async def init(self) -> None:
         me = await self._call("getMe")
         self.username = (me.get("result") or {}).get("username", "")
+        # The command menu in each language the app speaks; Russian is the default for anyone else.
+        for lang, code in (("ru", None), ("uk", "uk"), ("en", "en")):
+            with using(lang):
+                cmds = [{"command": "find", "description": tr("Цены на даты: /find Гданьск 10.01-17.01")},
+                        {"command": "watches", "description": tr("Подписки: пауза и включение")},
+                        {"command": "help", "description": tr("Что умеет бот")}]
+            await self._call("setMyCommands", commands=cmds, **({"language_code": code} if code else {}))
 
     def link_url(self, user_id: int) -> str:
         return f"https://t.me/{self.username}?start={self._auth.telegram_link_token(user_id)}" if self.username else ""
@@ -71,10 +85,62 @@ class TelegramBot:
             asked += 1
         return asked
 
+    def _watches_message(self, user_id: int) -> tuple[str, list]:
+        watches = self._repo.list_watches(user_id)
+        if not watches:
+            return tr("Подписок пока нет. Создай на сайте: «Следить за ценой» в поиске."), []
+        lines, buttons = [tr("Твои подписки:")], []
+        for w in watches:
+            lines.append(f"{'🟢' if w.active else '⏸'} {w.name}" + (f" · 🎯 {w.target_price:g}" if w.target_price else ""))
+            buttons.append([{"text": ("⏸ " + tr("Пауза") if w.active else "▶️ " + tr("Включить")) + f": {w.name[:24]}",
+                             "callback_data": f"w:{w.id}:t"}])
+        return "\n".join(lines), buttons
+
+    async def handle_watch_callback(self, cq: dict, watch_id: int) -> None:
+        msg = cq.get("message") or {}
+        chat = str((msg.get("chat") or {}).get("id", ""))
+        user_id = self._repo.user_id_by_chat(chat)
+        w = self._repo.get_watch(watch_id, user_id) if user_id else None
+        if w:
+            self._repo.update_watch(w.id, user_id, WatchIn(**w.model_dump(exclude={"id", "created_at"}) | {"active": not w.active}))
+            with using(self._repo.get_profile(user_id).lang):
+                text, buttons = self._watches_message(user_id)
+            await self._call("editMessageText", chat_id=chat, message_id=msg.get("message_id"), text=text,
+                             reply_markup={"inline_keyboard": buttons})
+        await self._call("answerCallbackQuery", callback_query_id=cq.get("id"))
+
+    async def handle_command(self, chat_id: str, text: str) -> None:
+        user_id = self._repo.user_id_by_chat(chat_id)
+        if user_id is None:
+            await self._call("sendMessage", chat_id=chat_id, text=tr("Этот чат не подключён. Открой профиль F4C и нажми «Подключить Telegram»."))
+            return
+        user = self._auth.get(user_id)
+        if not user or user.disabled:
+            return
+        profile = self._repo.get_profile(user_id)
+        cmd = text.split(maxsplit=1)[0].split("@")[0].lower()
+        with acting_as(user.id, user.is_admin), using(profile.lang):
+            if cmd in WATCHES:
+                body, buttons = self._watches_message(user_id)
+                await self._call("sendMessage", chat_id=chat_id, text=body, reply_markup={"inline_keyboard": buttons})
+            elif cmd in FIND:
+                req = parse_find(text, date.today())
+                if not req:
+                    await self._call("sendMessage", chat_id=chat_id, text=tr("Напиши город и даты, например: /find Гданьск 10.01-17.01"))
+                    return
+                await self._call("sendChatAction", chat_id=chat_id, action="typing")
+                reply = await find_reply(req, profile, self._places, self.flights, self.trips, self.public_url, profile.lang)
+                await self._call("sendMessage", chat_id=chat_id, text=reply, parse_mode="HTML", disable_web_page_preview=True)
+            else:
+                await self._call("sendMessage", chat_id=chat_id, text=help_text())
+
     async def handle_callback(self, cq: dict) -> None:
         data = cq.get("data") or ""
         chat = str(((cq.get("message") or {}).get("chat") or {}).get("id", ""))
         parts = data.split(":")
+        if len(parts) == 3 and parts[0] == "w" and parts[1].isdigit():
+            await self.handle_watch_callback(cq, int(parts[1]))
+            return
         if len(parts) != 3 or parts[0] != "trip" or not parts[1].isdigit():
             return
         plan = self._repo.get_plan_any(int(parts[1]))
@@ -106,6 +172,14 @@ class TelegramBot:
             return
         got = start_token(update)
         if not got:
+            msg = update.get("message") or {}
+            text = (msg.get("text") or "").strip()
+            chat = (msg.get("chat") or {}).get("id")
+            if text.startswith("/") and chat is not None:
+                # Searches take seconds: answer in the background so the update loop keeps going.
+                task = asyncio.create_task(self._command_safely(str(chat), text))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
             return
         chat_id, token = got
         user_id = self._auth.pop_telegram_link(token)
@@ -118,6 +192,12 @@ class TelegramBot:
         with using(profile.lang):
             await self._call("sendMessage", chat_id=chat_id, parse_mode="HTML",
                              text=tr("✅ <b>F4C</b> на связи. Ежедневный отчёт будет приходить сюда."))
+
+    async def _command_safely(self, chat_id: str, text: str) -> None:
+        try:
+            await self.handle_command(chat_id, text)
+        except Exception:
+            log.exception("telegram command failed")
 
     async def poll(self) -> None:
         """Long-poll getUpdates: /start deep links and answers to trip questions."""

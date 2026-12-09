@@ -553,13 +553,26 @@ function pageExplore() {
 // ---------- search: a known destination ----------
 const FIND_KEY = "f4c.find.v1";
 
+// A search shared as a link (the Telegram bot sends these): #/search?from=TRD&to=GDN&d=2027-01-10&r=2027-01-17
+function linkState() {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  if (!q.get("to")) return {};
+  const out = { destinations: q.get("to").toUpperCase().split(",").slice(0, 3), mode: "exact" };
+  if (q.get("from")) out.origin = q.get("from").toUpperCase();
+  if (q.get("d")) out.depart = q.get("d");
+  out.trip = q.get("r") ? "round_trip" : "one_way";
+  if (q.get("r")) out.ret = q.get("r");
+  if (q.get("n")) out.adults = Math.max(1, Math.min(6, +q.get("n") || 1));
+  return out;
+}
+
 function findState() {
   const old = store.get(DATES_KEY, null);  // the retired Dates page's form, carried over once
   const base = { origin: PROFILE?.home || "YWG", destinations: [], mode: "exact", trip: "round_trip",
     depart: addDays(14), ret: addDays(21), depart_from: addDays(7), depart_to: addDays(97), nights: [7],
     adults: 1, currency: myCurrency() };
   const s = { ...base, ...(old ? { origin: old.origin, destinations: old.destinations || [], depart_from: old.depart_from,
-    depart_to: old.depart_to, nights: old.nights || [7], mode: "flex" } : {}), ...store.get(FIND_KEY, {}) };
+    depart_to: old.depart_to, nights: old.nights || [7], mode: "flex" } : {}), ...store.get(FIND_KEY, {}), ...linkState() };
   const today = isoDay(new Date());
   if (s.depart < today) Object.assign(s, { depart: base.depart, ret: base.ret });
   if (s.depart_from < today) Object.assign(s, { depart_from: base.depart_from, depart_to: base.depart_to });
@@ -2016,6 +2029,61 @@ async function uploadAvatar(file) {
 }
 
 // ---------- traveller profile ----------
+// ---------- push notifications on this device ----------
+const b64ToBytes = (b64) => {
+  const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+};
+
+async function setupPush(box, toggle) {
+  if (!box) return;
+  if (!window.isSecureContext) {
+    box.innerHTML = `<p class="hint">${t("Уведомления работают только когда сайт открыт по https.")}</p>`;
+    return;
+  }
+  const ok = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  if (!ok) {
+    box.innerHTML = `<p class="hint">${t("Этот браузер не умеет уведомления. На iPhone: «Поделиться» → «На экран Домой», потом открой F4C с экрана.")}</p>`;
+    return;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const render = async () => {
+    const sub = await reg.pushManager.getSubscription();
+    if (Notification.permission === "denied") {
+      box.innerHTML = `<p class="hint">${t("Уведомления запрещены в настройках браузера для этого сайта.")}</p>`;
+    } else if (sub) {
+      box.innerHTML = `<span class="tag good">✓ ${t("На этом устройстве включено")}</span>
+        <button type="button" class="btn sm" data-ptest>${t("Проверить")}</button>
+        <button type="button" class="btn sm ghost" data-poff>${t("Отключить здесь")}</button>`;
+    } else {
+      box.innerHTML = `<button type="button" class="btn sm dark" data-pon>🔔 ${t("Включить на этом устройстве")}</button>`;
+    }
+  };
+  box.addEventListener("click", async (e) => {
+    try {
+      if (e.target.closest("[data-pon]")) {
+        if (await Notification.requestPermission() !== "granted") return render();
+        const { key } = await api("/api/push/key");
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+        await api("/api/push/subscribe", { method: "POST", body: sub.toJSON() });
+        if (toggle) toggle.checked = true;
+        toast(t("Уведомления включены. Не забудь сохранить профиль."));
+      } else if (e.target.closest("[data-ptest]")) {
+        await api("/api/push/test", { method: "POST" });
+        toast(t("Отправил тестовое уведомление"));
+      } else if (e.target.closest("[data-poff]")) {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await api("/api/push/unsubscribe", { method: "POST", body: { endpoint: sub.endpoint } });
+          await sub.unsubscribe();
+        }
+      }
+    } catch (err) { toast(err.message || String(err)); }
+    render();
+  });
+  render();
+}
+
 async function pageProfile() {
   const pr = await api("/api/profile");
   const st = await api("/api/status").catch(() => ({}));
@@ -2048,6 +2116,8 @@ async function pageProfile() {
           <div class="channels">
             <label class="switch-row"><span class="switch"><input type="checkbox" name="ch_tg" ${pr.channels.includes("telegram") ? "checked" : ""}><span></span></span>${t("Присылать в Telegram")}</label>
             <label class="switch-row"><span class="switch"><input type="checkbox" name="ch_email" ${pr.channels.includes("email") ? "checked" : ""} ${st.email ? "" : "disabled"}><span></span></span>${t("Присылать на email")}${st.email ? "" : ` <span class="hint" style="margin:0">(${t("почта не настроена на сервере")})</span>`}</label>
+            <label class="switch-row"><span class="switch"><input type="checkbox" name="ch_push" ${pr.channels.includes("push") ? "checked" : ""}><span></span></span>${t("Уведомления на телефоне и в браузере")}</label>
+            <div class="push-row" id="pushrow"></div>
             <button type="button" class="btn sm ghost" id="tgtest">${icon("send")} ${t("Тест уведомлений")}</button>
           </div>
         </div>
@@ -2077,6 +2147,7 @@ async function pageProfile() {
       <div class="form-actions"><button class="btn primary" data-busy=" ${t("Сохраняю…")}">${t("Сохранить профиль")}</button></div>
     </form></div>`;
   const f = $("#pf");
+  setupPush($("#pushrow"), f.ch_push);
   const visas = chipInput({ values: pr.visas, label: countryLabel, search: countrySearch, placeholder: t("Страна"), boxed: true });
   $('[data-slot="visas"]', f).append(visas.el);
   const home = chipInput({ values: [pr.home], label: placeLabel, search: placeSearch, placeholder: t("Город"), boxed: true, single: true });
@@ -2155,7 +2226,7 @@ async function pageProfile() {
     const body = {
       lang: LANG, passport: f.passport.value.trim(), home: home.values[home.values.length - 1] || pr.home, visas: visas.values, currency: f.currency.value,
       timezone: f.tz.value, timezone_auto: f.tz_auto.checked, report_time: f.report_time.value || "08:00",
-      channels: [f.ch_tg.checked && "telegram", f.ch_email.checked && "email"].filter(Boolean),
+      channels: [f.ch_tg.checked && "telegram", f.ch_email.checked && "email", f.ch_push.checked && "push"].filter(Boolean),
       telegram_chat_id: f.chat.value.trim(),
       min_layover_minutes: Math.round(+f.min_l.value * 60), max_layover_minutes: Math.round(+f.max_l.value * 60),
       self_transfer_minutes: Math.round(+f.self_t.value * 60), hotel_after_hours: +f.hotel.value,
@@ -2678,6 +2749,7 @@ async function boot() {
   const stored = store.get("f4c.lang", null);
   LANG = LANGS.includes(stored) ? stored : (PROFILE?.lang || (navigator.language || "ru").slice(0, 2).replace("ua", "uk"));
   if (!LANGS.includes(LANG)) LANG = "en";
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});  // install + push
   if (ME) {
     document.body.classList.remove("auth-mode");
     await syncTimezone();

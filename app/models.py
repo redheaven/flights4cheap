@@ -238,7 +238,7 @@ class Profile(BaseModel):
     timezone: str = "America/Winnipeg"
     timezone_auto: bool = True  # follow the browser's timezone
     report_time: str = Field("08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    channels: list[Literal["telegram", "email"]] = Field(default_factory=lambda: ["telegram"])
+    channels: list[Literal["telegram", "email", "push"]] = Field(default_factory=lambda: ["telegram"])
     telegram_chat_id: str = Field("", pattern=r"^-?\d{0,20}$")
     passport: str = Field("UA", pattern=r"^[A-Za-z]{2}$")
     visas: list[str] = Field(default_factory=lambda: ["CA", "US"])

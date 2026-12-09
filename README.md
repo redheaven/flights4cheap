@@ -90,6 +90,7 @@ The app talks to these services:
 - `be.wizzair.com`: Wizz Air timetable and fares (their website's API; no key, one request at a time with a 1 s pause, backs off for 30 minutes after a 503 or 429, cached 6 hours)
 - `infoservice.sunwingtravelgroup.com`: Sunwing's destination ids, to pre-fill links to their results page (public, the same list their search box reads; cached for a week)
 - `api.frankfurter.dev`: ECB exchange rates (free, no key, cached 12 hours)
+- `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com` and similar: push notifications, only to devices that turned them on
 - `api.telegram.org`: reports and chat linking (long polling)
 - `accounts.google.com`, `oauth2.googleapis.com`, `github.com`, `api.github.com`, `discord.com`: OAuth sign-in, when configured
 - the SMTP server from `.env`, when email is on

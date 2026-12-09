@@ -15,6 +15,10 @@ and gets a morning report with the best fares for the trips they watch.
 - **Search** (you know where): real Google Flights itineraries for exact dates, outbound then return, next to low-cost fares and self-transfers for the same days; or, with flexible dates, a price calendar for every departure day, up to three trip lengths at once.
 - **Low-cost airlines**: Ryanair and Wizz Air fares straight from the airlines, plus self-transfer connections: two low-cost flights through a hub city, 3 to 24 hours apart, each booked as its own ticket.
 - **Where to fly** (anywhere will do): the cheapest destinations for your filters, from the cache of recent searches and the low-cost airlines, with no Google queries. Pick one airport or a whole city, and add nearby airports within N km.
+- **Nearby airports**: the same trip from bigger or cross-border airports within a day's drive (Minneapolis, Fargo from Winnipeg), with the drive and parking in the total.
+- **Real low-cost price**: pick no bags, a cabin bag or a checked bag, and Ryanair, Wizz Air, easyJet, Flair, Spirit and Frontier fares include their typical fee.
+- **Target price**: a watch can message you as soon as its best fare reaches your price, checked every 3 hours without Google credits.
+- **Open jaw and weekends**: fly into one city and back from another; or one switch for Thursday/Friday to Sunday/Monday trips.
 - **Door to door**: compares flying into the destination's own airport with bigger airports nearby plus real trains and buses (Transitous), by price, time and number of changes.
 - **Tours**: flight plus an all-inclusive hotel.
 - **Flight check** through Google Flights: layovers no shorter than your minimum, price with carry-on, visa hints.

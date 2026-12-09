@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from app.auth.service import AuthError, AuthService, LoginResult
 from app.auth.store import AuthStore, Session, User
 from app.avatar import parse_avatar
+from app.alerts import PriceAlerts
 from app.cache import ApiCache, stale_used
 from app.config import Settings
 from app.context import current_is_admin, current_user
@@ -75,6 +76,13 @@ class NoSource:
 def low_cost(ryanair: RyanairSource, wizz: WizzSource, places) -> list:
     # One instance per airline, shared, so Wizz's one-request-at-a-time limit covers the connections too.
     return [ryanair, wizz, SelfTransferSource([ryanair, wizz], places)]
+
+
+WEEKEND_OUT, WEEKEND_BACK = (3, 4), (6, 0)  # Thursday or Friday out, Sunday or Monday back
+
+
+def is_weekend_trip(o) -> bool:
+    return bool(o.return_at) and o.depart_at.weekday() in WEEKEND_OUT and o.return_at.weekday() in WEEKEND_BACK
 
 
 async def with_staleness(work) -> dict:
@@ -149,7 +157,8 @@ async def lifespan(app: FastAPI):
                            bot=bot, quota=quota, credits=(0.0, None), visa_table=visa_table, api_cache=api_cache).items():
         setattr(app.state, key, value)
     auth.bootstrap()
-    tasks = [asyncio.create_task(reporter.loop())]
+    alerts = PriceAlerts(service, repo, store, notifiers_factory(s, client), s.public_url)
+    tasks = [asyncio.create_task(reporter.loop()), asyncio.create_task(alerts.loop())]
     if bot:
         await bot.init()
         tasks.append(asyncio.create_task(bot.poll()))
@@ -629,6 +638,7 @@ class CheckIn(BaseModel):
     currency: str = "cad"
     max_stops: int | None = Field(None, ge=0, le=3)
     departure_token: str = ""
+    return_from: str = Field("", max_length=4)  # open jaw: fly back from another city
 
 
 class PlaceIn(BaseModel):
@@ -709,7 +719,7 @@ async def check_flights(request: Request, body: CheckIn, user: User = Depends(me
         raise HTTPException(400, tr("Дата возврата раньше вылета"))
     return await with_staleness(_trips(request).check_flights(
         body.origin.upper(), [d.upper() for d in body.destinations], body.depart, body.return_date,
-        body.adults, body.currency, body.max_stops, body.departure_token))
+        body.adults, body.currency, body.max_stops, body.departure_token, body.return_from.upper()))
 
 
 async def _run_plan(request: Request, body: PlanIn) -> dict:
@@ -945,6 +955,7 @@ class DatesIn(BaseModel):
     nights: list[int] = Field(default_factory=lambda: [7], min_length=1, max_length=3)
     currency: str = Field("cad", pattern=r"^[a-zA-Z]{3}$")
     passengers: int = Field(1, ge=1, le=9)
+    weekends: bool = False  # only Thu/Fri out, Sun/Mon back: 2-3 nights
 
 
 @app.post("/api/dates")
@@ -957,7 +968,7 @@ async def _best_dates(request: Request, body: DatesIn) -> dict:
         raise HTTPException(400, tr("Конец окна вылета раньше начала"))
     if (body.depart_to - body.depart_from).days > 180:
         raise HTTPException(400, tr("Окно вылета для календаря: не больше 180 дней"))
-    nights = sorted({n for n in body.nights if 1 <= n <= 30})
+    nights = [2, 3] if body.weekends else sorted({n for n in body.nights if 1 <= n <= 30})
     if not nights:
         raise HTTPException(400, tr("Выбери длительность поездки"))
     svc, trips = _svc(request), _trips(request)
@@ -973,6 +984,8 @@ async def _best_dates(request: Request, body: DatesIn) -> dict:
                               min_nights=nights[0], max_nights=nights[-1], currency=cur, passengers=body.passengers)
         offers = [o for o in await svc.search(params) if o.nights in nights]
         source = "travelpayouts"
+    if body.weekends:
+        offers = [o for o in offers if is_weekend_trip(o)]
     m = date_matrix(offers)
     calendar: dict[str, list] = {}
     for (d, n), o in sorted(m["cells"].items()):

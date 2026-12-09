@@ -940,3 +940,6 @@ body.auth-mode .topbar { display: none; }
 .near-price { text-align: right; }
 .near-act { display: flex; gap: 6px; align-items: center; }
 @media (max-width: 640px) { .near-row { grid-template-columns: 1fr; } .near-price { text-align: left; } }
+.find.oj .fields.findf { grid-template-columns: 1fr 1.3fr 1fr 1.4fr auto; }
+@media (max-width: 980px) { .find.oj .fields.findf { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) { .find.oj .fields.findf { grid-template-columns: 1fr; } }

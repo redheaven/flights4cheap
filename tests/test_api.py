@@ -212,3 +212,15 @@ def test_avatar_upload_is_checked_and_served(app_env):
         r = c.get(f"/api/account/avatar?v={v}")
         assert r.content == png and r.headers["content-type"] == "image/png" and r.headers["x-content-type-options"] == "nosniff"
         assert c.delete("/api/account/avatar").status_code == 204 and c.get("/api/account/avatar").status_code == 404
+
+
+def test_weekend_calendar_has_only_thursday_friday_departures(app_env):
+    from datetime import date as d
+    with TestClient(app_env) as c:
+        register(c, app_env, "w@example.com")
+        r = c.post("/api/dates", json={"origin": "YWG", "destinations": ["CUN"], "depart_from": "2027-02-01",
+                                       "depart_to": "2027-03-15", "nights": [7], "weekends": True}).json()
+        assert set(r["calendar"]) <= {"2", "3"} and r["cells"]
+        for cell in r["cells"]:
+            day = d.fromisoformat(cell["date"])
+            assert day.weekday() in (3, 4) and (day.weekday() + cell["nights"]) % 7 in (6, 0)

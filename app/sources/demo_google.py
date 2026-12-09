@@ -22,7 +22,7 @@ class DemoGoogle:
         back = bool(departure_token)
         its = []
         for dest in q.destinations:
-            origin, target = (dest, q.origin) if back else (q.origin, dest)
+            origin, target = ((q.return_from.split(",")[0] or dest), q.origin) if back else (q.origin, dest)
             day = q.return_date if back else q.depart
             base = rng.uniform(450, 1100)
             for _ in range(rng.randint(3, 5)):

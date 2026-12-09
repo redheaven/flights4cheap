@@ -1,6 +1,8 @@
 """Google Flights / Google Hotels through SerpApi: real itineraries with segments, layovers and hotel prices."""
 from __future__ import annotations
 
+import json
+
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -33,6 +35,7 @@ class FlightQuery:
     max_layover: int = 1440
     bags: int = 1
     exclude_conns: tuple[str, ...] = ()
+    return_from: str = ""  # open jaw: the way back starts here (comma-separated airports), not at the destination
 
 
 @dataclass(frozen=True)
@@ -89,7 +92,16 @@ def flight_params(q: FlightQuery, departure_token: str = "") -> dict:
         "layover_duration": f"{q.min_layover},{q.max_layover}",
         "bags": str(q.bags),
     }
-    if q.return_date:
+    if q.return_date and q.return_from:
+        # Open jaw is Google's multi-city search: out to the destination, back from another city.
+        p["type"] = "3"
+        p["multi_city_json"] = json.dumps([
+            {"departure_id": q.origin, "arrival_id": ",".join(q.destinations), "date": q.depart.isoformat()},
+            {"departure_id": q.return_from, "arrival_id": q.origin, "date": q.return_date.isoformat()},
+        ])
+        for k in ("departure_id", "arrival_id", "outbound_date"):
+            p.pop(k)
+    elif q.return_date:
         p["return_date"] = q.return_date.isoformat()
     if q.exclude_conns:
         p["exclude_conns"] = ",".join(q.exclude_conns)

@@ -152,6 +152,12 @@ CREATE TABLE IF NOT EXISTS visited_cities (
     lon REAL,
     PRIMARY KEY (user_id, code)
 );
+CREATE TABLE IF NOT EXISTS watch_alerts (
+    watch_id INTEGER PRIMARY KEY REFERENCES watches(id) ON DELETE CASCADE,
+    price REAL,
+    alerted_at TEXT,
+    checked_at TEXT
+);
 CREATE TABLE IF NOT EXISTS api_cache (
     key TEXT PRIMARY KEY,
     created_at REAL NOT NULL,
@@ -235,6 +241,24 @@ class Repository:
         cur = self.db.run("UPDATE watches SET name = ?, active = ?, config = ? WHERE id = ? AND user_id = ?",
                           (w.name, int(w.active), self._config(w), watch_id, user_id))
         return self.get_watch(watch_id, user_id) if cur.rowcount else None
+
+    # --- target-price alerts --------------------------------------------------
+    def last_alert(self, watch_id: int) -> tuple[float, datetime] | None:
+        r = self.db.one("SELECT price, alerted_at FROM watch_alerts WHERE watch_id = ? AND alerted_at IS NOT NULL", (watch_id,))
+        return (r["price"], datetime.fromisoformat(r["alerted_at"])) if r else None
+
+    def set_alert(self, watch_id: int, price: float, at: datetime) -> None:
+        self.db.run("INSERT INTO watch_alerts(watch_id, price, alerted_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(watch_id) DO UPDATE SET price = excluded.price, alerted_at = excluded.alerted_at",
+                    (watch_id, price, at.isoformat()))
+
+    def alert_checked_at(self, watch_id: int) -> datetime | None:
+        r = self.db.one("SELECT checked_at FROM watch_alerts WHERE watch_id = ? AND checked_at IS NOT NULL", (watch_id,))
+        return datetime.fromisoformat(r["checked_at"]) if r else None
+
+    def mark_alert_checked(self, watch_id: int, at: datetime) -> None:
+        self.db.run("INSERT INTO watch_alerts(watch_id, checked_at) VALUES (?, ?) "
+                    "ON CONFLICT(watch_id) DO UPDATE SET checked_at = excluded.checked_at", (watch_id, at.isoformat()))
 
     def delete_watch(self, watch_id: int, user_id: int) -> bool:
         return self.db.run("DELETE FROM watches WHERE id = ? AND user_id = ?", (watch_id, user_id)).rowcount > 0

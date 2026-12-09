@@ -594,7 +594,7 @@ function pageSearch() {
       <form class="search-card find" autocomplete="off">
         <div class="find-top">
           ${seg("mode", [["exact", t("Точные даты")], ["flex", t("Гибкие даты")]], s.mode)}
-          <span data-show="exact">${seg("trip", [["round_trip", t("Туда-обратно")], ["one_way", t("В одну сторону")]], s.trip)}</span>
+          <span data-show="exact">${seg("trip", [["round_trip", t("Туда-обратно")], ["open_jaw", t("Разные города")], ["one_way", t("В одну сторону")]], s.trip)}</span>
           <select class="input" name="adults">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${n === s.adults ? " selected" : ""}>${npl(n, "passenger")}</option>`).join("")}</select>
           <select class="input" name="currency">${CURRENCIES.map((c) => `<option value="${c}"${c === s.currency ? " selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select>
           ${bagSelect(s.bags, 'name="bags"')}
@@ -602,14 +602,17 @@ function pageSearch() {
         <div class="fields findf">
           <div class="field" data-slot="origin"><span class="lbl">${t("Откуда")}</span></div>
           <div class="field" data-slot="dests"><span class="lbl">${t("Куда")}</span></div>
+          <div class="field" data-slot="back" data-show="oj"><span class="lbl">${t("Обратно из")}</span></div>
           <div class="field" data-show="exact"><span class="lbl">${t("Даты")}</span>
             <div class="duo"><input type="date" name="depart" data-range="find" value="${s.depart}"><span data-show="rt">—</span><input type="date" name="ret" data-range="find" value="${s.ret}" data-show="rt"></div></div>
           <div class="field" data-show="flex"><span class="lbl">${t("Вылет между")}</span>
             <div class="duo"><input type="date" name="from" data-range="flex" value="${s.depart_from}"><span>—</span><input type="date" name="to" data-range="flex" value="${s.depart_to}"></div></div>
           <div class="go"><button type="submit" class="btn primary big" data-busy=" ${t("Ищу…")}">${icon("search")} ${t("Найти")}</button></div>
         </div>
-        <div class="nights-row" data-show="flex"><span class="lbl">${t("Ночей, до трёх вариантов")}</span>
-          <div class="pills" id="nights">${NIGHT_CHOICES.map((n) => `<button type="button" class="tog${s.nights.includes(n) ? " on" : ""}" data-n="${n}">${n}</button>`).join("")}</div></div>
+        <div class="nights-row" data-show="flex">
+          <label class="switch-row"><span class="switch"><input type="checkbox" name="weekends" ${s.weekends ? "checked" : ""}><span></span></span>${t("Только выходные")}</label>
+          <span class="lbl" data-nights>${t("Ночей, до трёх вариантов")}</span>
+          <div class="pills" id="nights" data-nights>${NIGHT_CHOICES.map((n) => `<button type="button" class="tog${s.nights.includes(n) ? " on" : ""}" data-n="${n}">${n}</button>`).join("")}</div></div>
         <p class="hint" id="cost"></p>
       </form>
       <div id="fres"></div>
@@ -619,20 +622,25 @@ function pageSearch() {
   const dests = chipInput({ values: s.destinations, label: placeLabel, search: placeSearch, placeholder: t("Например, Los Angeles") });
   $('[data-slot="origin"]', f).append(origin.el);
   $('[data-slot="dests"]', f).append(dests.el);
-  resolveNames([s.origin, ...s.destinations]).then(() => { origin.redraw(); dests.redraw(); });
+  const back = chipInput({ values: s.return_from ? [s.return_from] : [], label: placeLabel, search: placeSearch, placeholder: t("Например, San Francisco"), single: true });
+  $('[data-slot="back"]', f).append(back.el);
+  resolveNames([s.origin, ...s.destinations, ...(s.return_from ? [s.return_from] : [])]).then(() => { origin.redraw(); dests.redraw(); back.redraw(); });
   const res = $("#fres");
   const nightsSel = () => $$("#nights .on").map((b) => +b.dataset.n);
   const mode = () => readSeg(f, "mode") || "exact";
   const trip = () => readSeg(f, "trip") || "round_trip";
 
   function layout() {
-    const m = mode(), rt = m === "flex" || trip() === "round_trip";
+    const m = mode(), oj = m === "exact" && trip() === "open_jaw", rt = m === "flex" || trip() !== "one_way";
     $$("[data-show]", f).forEach((el) => {
       const k = el.dataset.show;
-      el.hidden = k === "rt" ? !rt : k !== m;
+      el.hidden = k === "rt" ? !rt : k === "oj" ? !oj : k !== m;
     });
+    f.classList.toggle("oj", oj);
+    const wk = f.weekends.checked;
+    $$("[data-nights]", f).forEach((el) => { el.hidden = wk; });
     // Google queries this search will make; repeats within 6 hours come from the cache.
-    const n = Math.max(1, dests.values.length) * (m === "flex" ? Math.max(1, nightsSel().length) : 1);
+    const n = Math.max(1, dests.values.length) * (m === "flex" ? (f.weekends.checked ? 2 : Math.max(1, nightsSel().length)) : 1);
     $("#cost").textContent = t("Это {n} запрос(а) к Google. Повтор того же поиска в течение 6 часов бесплатный.", { n });
   }
   f.addEventListener("click", (e) => {
@@ -654,28 +662,40 @@ function pageSearch() {
   function read() {
     return { origin: origin.values[0] || PROFILE?.home || "YWG", destinations: dests.values.slice(0, 3), mode: mode(), trip: trip(),
       depart: f.depart.value, ret: f.ret.value, depart_from: f.from.value, depart_to: f.to.value,
-      nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value, bags: f.bags.value };
+      nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value, bags: f.bags.value,
+      return_from: back.values[0] || "", weekends: f.weekends.checked };
   }
 
   async function runExact(q) {
-    const rt = q.trip === "round_trip";
+    const oj = q.trip === "open_jaw", rt = q.trip !== "one_way";
+    if (oj && !q.return_from) { res.innerHTML = `<div class="alert">⚠️ ${t("Укажи, из какого города летишь обратно")}</div>`; return; }
     if (rt && q.ret <= q.depart) { res.innerHTML = `<div class="alert">⚠️ ${t("Дата возвращения должна быть позже вылета")}</div>`; return; }
     const nights = rt ? Math.round((fromIso(q.ret) - fromIso(q.depart)) / 86400000) : 0;
+    const backName = oj ? ` · ${t("обратно из {c}", { c: esc(names.get(q.return_from)?.name || q.return_from) })}` : "";
     res.innerHTML = q.destinations.map((d, i) => `<section class="find-dest">
-        <div class="toolbar"><h2>${esc(names.get(d)?.name || d)} <span class="sub">${q.origin} → ${d} · ${fmtDay(q.depart)}${rt ? ` → ${fmtDay(q.ret)}` : ""}</span></h2></div>
+        <div class="toolbar"><h2>${esc(names.get(d)?.name || d)} <span class="sub">${q.origin} → ${d} · ${fmtDay(q.depart)}${rt ? ` → ${fmtDay(q.ret)}` : ""}${backName}</span></h2></div>
         <div class="find-flights" id="ff${i}"></div></section>`).join("")
       + `<section class="find-dest"><div class="toolbar"><h2>${t("Лоукостеры и стыковки")} <span class="sub">${t("без расхода запросов Google")}</span></h2></div><div id="fcheap">${skeletons(3)}</div></section>`
-      + `<section class="find-dest" id="fnear"></section>`;
+      + (oj ? "" : `<section class="find-dest" id="fnear"></section>`);
     const flights = Promise.all(q.destinations.map((d, i) => mountFlights($(`#ff${i}`), {
-      origin: q.origin, dest: d, depart: q.depart, ret: rt ? q.ret : null, adults: q.adults, currency: q.currency })));
-    // The same day through the free sources: Ryanair, Wizz, self-transfers and the fare cache.
-    const params = { ...defaultParams(), origins: [q.origin], destinations: q.destinations, trip_type: q.trip,
-      depart_from: q.depart, depart_to: q.depart, min_nights: nights, max_nights: nights, passengers: q.adults, currency: q.currency, bags: q.bags };
-    const cheap = api("/api/search?group=false", { method: "POST", body: params }).then((data) => {
-      $("#fcheap").innerHTML = staleNote(data.stale_since) + (data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>`
-        : `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`);
+      origin: q.origin, dest: d, depart: q.depart, ret: rt ? q.ret : null, return_from: oj ? q.return_from : "",
+      adults: q.adults, currency: q.currency })));
+    // The same days through the free sources: Ryanair, Wizz, self-transfers and the fare cache.
+    // Open jaw is two one-way trips there.
+    const one = (from, to, day, trip, n) => api("/api/search?group=false", { method: "POST", body: { ...defaultParams(),
+      origins: [from], destinations: to, trip_type: trip, depart_from: day, depart_to: day, min_nights: n, max_nights: n,
+      passengers: q.adults, currency: q.currency, bags: q.bags } });
+    const legs = oj ? [one(q.origin, q.destinations, q.depart, "one_way", 0), one(q.return_from, [q.origin], q.ret, "one_way", 0)]
+      : [one(q.origin, q.destinations, q.depart, q.trip, nights)];
+    const cheap = Promise.all(legs).then((parts) => {
+      const block = (data) => data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>` : "";
+      const stale = staleNote(parts.map((x) => x.stale_since).filter(Boolean).sort()[0]);
+      const html = oj
+        ? [[t("Туда"), parts[0]], [t("Обратно"), parts[1]]].map(([h, d]) => block(d) ? `<div class="section-title">${h}</div>${block(d)}` : "").join("")
+        : block(parts[0]);
+      $("#fcheap").innerHTML = stale + (html || `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`);
     }).catch((e) => { $("#fcheap").innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`; });
-    const near = loadNearby(q, false);
+    const near = oj ? null : loadNearby(q, false);
     await busy($('button[type="submit"]', f), () => Promise.all([flights, cheap, near]));
   }
 
@@ -702,7 +722,7 @@ function pageSearch() {
   async function runFlex(q) {
     res.innerHTML = `<div class="toolbar"><h2>${t("Считаю…")}</h2></div>${skeletons(3)}`;
     const body = { origin: q.origin, destinations: q.destinations, depart_from: q.depart_from, depart_to: q.depart_to,
-      nights: q.nights, currency: q.currency, passengers: q.adults };
+      nights: q.weekends ? [2, 3] : q.nights, currency: q.currency, passengers: q.adults, weekends: q.weekends };
     try {
       const m = await busy($('button[type="submit"]', f), () => api("/api/dates", { method: "POST", body }));
       renderDates(res, m, body);
@@ -776,6 +796,7 @@ function watchTags(w) {
     p.max_price ? t("до {p}", { p: `${p.max_price} ${p.currency.toUpperCase()}` }) : "",
     p.passengers > 1 ? npl(p.passengers, "passenger") : "",
     p.depart_weekdays.length ? `${t("вылет")}: ${p.depart_weekdays.map((d) => WD()[d]).join(", ")}` : "",
+    w.target_price ? `🎯 ${t("цель {p}", { p: `${w.target_price} ${p.currency.toUpperCase()}` })}` : "",
   ].filter(Boolean).map((x) => `<span class="tag">${x}</span>`).join("");
 }
 
@@ -898,6 +919,7 @@ async function pageEditor(id) {
           <div class="opt wide"><span class="lbl">${t("Название")}</span><input class="input" name="name" required maxlength="80" value="${esc(w.name)}" placeholder="${t("Например: Канкун на Новый год")}"></div>
           <div class="opt"><span class="lbl">${t("Вариантов в отчёте")}</span><input class="input" type="number" name="top_n" min="1" max="50" value="${w.top_n}"></div>
           <div class="opt"><span class="lbl">${t("Подсвечивать падение цены от, %")}</span><input class="input" type="number" name="alert_drop_pct" min="0" max="90" value="${w.alert_drop_pct}"></div>
+          ${w.kind === "tours" ? "" : `<div class="opt"><span class="lbl">🎯 ${t("Целевая цена")}</span><input class="input" type="number" name="target_price" min="1" step="1" value="${w.target_price ?? ""}" placeholder="${t("например, 350")}"><p class="hint">${t("Напишу сразу, как лучшая цена опустится до неё, не дожидаясь утра. Проверка каждые 3 часа, без расхода кредитов Google.")}</p></div>`}
           <div class="opt"><span class="lbl">${t("Проверять в Google Flights, топ")}</span><input class="input" type="number" name="verify_top" min="0" max="5" value="${w.verify_top ?? 0}"><p class="hint">${t("0 = выкл. Каждая проверка тратит кредит SerpApi.")}</p></div>
           <div class="opt"><span class="lbl">${t("Когда присылать")}</span>${seg("always", [["1", t("Каждый день")], ["0", t("Только при падении")]], w.report_always ? "1" : "0")}</div>
           <div class="opt"><span class="lbl">${t("Статус")}</span><label class="switch-row"><span class="switch"><input type="checkbox" name="active" ${w.active ? "checked" : ""}><span></span></span>${t("Включена")}</label></div>
@@ -922,6 +944,7 @@ async function pageEditor(id) {
     const body = {
       name: f.name.value.trim(), active: f.active.checked, top_n: +f.top_n.value, alert_drop_pct: +f.alert_drop_pct.value,
       verify_top: +f.verify_top.value, report_always: readSeg(f, "always") === "1", kind: w.kind || "flights",
+      target_price: f.target_price?.value ? +f.target_price.value : null,
       ...(isTour ? { tour: pf.read(), params: w.params } : { params: pf.read() }),
     };
     try {
@@ -1166,7 +1189,7 @@ function wireDrawer(dr, { adults = 1, currency = "cad" } = {}) {
 async function mountFlights(box, o) {
   const rt = !!o.ret;
   const body = { origin: o.origin, destinations: [o.dest], depart: o.depart, return_date: o.ret || null,
-    adults: o.adults || 1, currency: o.currency || "cad", max_stops: o.max_stops ?? null };
+    adults: o.adults || 1, currency: o.currency || "cad", max_stops: o.max_stops ?? null, return_from: o.return_from || "" };
   const { history, show } = wireDrawer({ body: box }, body);
 
   box.addEventListener("click", async (e) => {

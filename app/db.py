@@ -375,6 +375,9 @@ class Repository:
         row = self.db.one("SELECT data FROM profiles WHERE user_id = ?", (user_id,))
         return Profile.model_validate_json(row["data"]) if row else Profile()
 
+    def has_profile(self, user_id: int) -> bool:
+        return self.db.one("SELECT 1 FROM profiles WHERE user_id = ?", (user_id,)) is not None
+
     def save_profile(self, user_id: int, profile: Profile) -> Profile:
         self.db.run("INSERT INTO profiles(user_id, data) VALUES (?, ?)"
                     " ON CONFLICT(user_id) DO UPDATE SET data = excluded.data", (user_id, profile.model_dump_json()))

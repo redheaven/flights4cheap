@@ -224,3 +224,12 @@ def test_weekend_calendar_has_only_thursday_friday_departures(app_env):
         for cell in r["cells"]:
             day = d.fromisoformat(cell["date"])
             assert day.weekday() in (3, 4) and (day.weekday() + cell["nights"]) % 7 in (6, 0)
+
+
+def test_new_accounts_start_with_the_welcome_steps(app_env):
+    with TestClient(app_env) as c:
+        register(c, app_env, "new@example.com")
+        me = c.get("/api/auth/me").json()
+        assert me["profile"]["onboarded"] is False
+        c.put("/api/profile", json={**me["profile"], "home": "TRD", "onboarded": True})
+        assert c.get("/api/auth/me").json()["profile"]["onboarded"] is True

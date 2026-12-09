@@ -249,6 +249,7 @@ class Profile(BaseModel):
     currency: Literal["cad", "usd", "eur", "nok"] = "cad"  # default for new searches, routes and tours
     hotel_after_hours: float = Field(6, ge=2, le=24)
     avoid_visa_transits: bool = True
+    onboarded: bool = True  # False only for a brand-new account until the welcome steps are done
 
     @field_validator("visas")
     @classmethod

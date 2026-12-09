@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -21,6 +22,7 @@ from app.auth.service import AuthError, AuthService, LoginResult
 from app.auth.store import AuthStore, Session, User
 from app.avatar import parse_avatar
 from app.alerts import PriceAlerts
+from app.backup import Backups, pick_dir
 from app.cache import ApiCache, stale_used
 from app.config import Settings
 from app.context import current_is_admin, current_user
@@ -170,7 +172,9 @@ async def lifespan(app: FastAPI):
         setattr(app.state, key, value)
     auth.bootstrap()
     alerts = PriceAlerts(service, repo, store, notifiers_factory(s, client, repo, vapid), s.public_url)
-    tasks = [asyncio.create_task(reporter.loop()), asyncio.create_task(alerts.loop())]
+    backups = Backups(s.data_dir / "f4c.db", pick_dir(s.backup_dir, s.data_dir / "backups"), s.backup_keep)
+    app.state.backups = backups
+    tasks = [asyncio.create_task(reporter.loop()), asyncio.create_task(alerts.loop()), asyncio.create_task(backups.loop())]
     if bot:
         await bot.init()
         tasks.append(asyncio.create_task(bot.poll()))
@@ -275,6 +279,15 @@ async def _auth_error(_: Request, exc: AuthError):
     return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
 
 
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(_: Request, exc: RequestValidationError):
+    """422 with where and why, but never the submitted values: FastAPI's default echoes them back, which
+    returns passwords to the sender's logs and crashes (500) on binary bodies it can't turn into text."""
+    errors = [{"loc": [str(x) for x in e.get("loc", ())], "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))}
+              for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
 # --- auth ------------------------------------------------------------------------
 class LoginIn(BaseModel):
     email: str = Field(..., max_length=200)
@@ -316,8 +329,12 @@ def auth_me(request: Request):
     sess: Session | None = request.state.session
     if not sess:
         raise HTTPException(401, tr("Нужно войти"))
+    repo = _repo(request)
+    if sess.mfa_ok and not repo.has_profile(sess.user.id):
+        # A new account: start with the welcome steps (accounts from before them have a profile already).
+        repo.save_profile(sess.user.id, Profile(onboarded=False))
     return {"user": _user_view(request, sess.user), "mfa_pending": not sess.mfa_ok,
-            "profile": _repo(request).get_profile(sess.user.id) if sess.mfa_ok else None}
+            "profile": repo.get_profile(sess.user.id) if sess.mfa_ok else None}
 
 
 @app.get("/api/auth/providers")
@@ -472,6 +489,17 @@ class InviteIn(BaseModel):
 
 class DisableIn(BaseModel):
     disabled: bool
+
+
+@app.get("/api/admin/backup")
+def backup_status(request: Request, _: User = Depends(admin)):
+    return request.app.state.backups.status()
+
+
+@app.post("/api/admin/backup")
+async def backup_now(request: Request, _: User = Depends(admin)):
+    await request.app.state.backups.run()
+    return request.app.state.backups.status()
 
 
 @app.get("/api/admin/users")

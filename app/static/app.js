@@ -74,6 +74,7 @@ const flagOf = (cc) => (cc && cc.length === 2 ? String.fromCodePoint(...[...cc.t
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 
 async function api(path, opts = {}) {
@@ -450,7 +451,7 @@ function statsTiles(offers) {
 // ---------- pages ----------
 const SEARCH_KEY = "f4c.search.v1";
 
-function pageSearch() {
+function pageExplore() {
   const saved = store.get(SEARCH_KEY, null);
   const p = { ...defaultParams(), ...(saved || {}) };
   if (p.depart_from < isoDay(new Date())) Object.assign(p, { depart_from: addDays(7), depart_to: addDays(90) });
@@ -462,7 +463,7 @@ function pageSearch() {
     <section class="hero"><div class="wrap">
       <svg class="hero-plane" viewBox="0 0 24 24">${ICONS.plane}</svg>
       <h1>${t("Куда улететь")} <em>${t("подешевле?")}</em></h1>
-      <p>${t("Самые дешёвые направления из {home} по твоим фильтрам. Сохрани поиск как подписку, и отчёт будет приходить в Telegram каждое утро.", { home: esc(homeName()) })}</p>
+      <p>${t("Самые дешёвые направления из {home}, когда не важно куда. Цены из кэша недавних поисков и напрямую от лоукостеров, без расхода запросов Google. Сохрани поиск как подписку, и отчёт будет приходить каждое утро.", { home: esc(homeName()) })}</p>
     </div></section>
     <div class="wrap">
       <form class="search-card" autocomplete="off"></form>
@@ -490,12 +491,12 @@ function pageSearch() {
       ${offers.length ? `<div class="cards">${sorted.map((o, i) => card(o, { i })).join("")}</div>`
         : noResults(form.read())}`;
     $("#gtry")?.addEventListener("click", () => {
-      // Same cities and dates on the Dates page, which asks Google Flights directly.
+      // Same cities and dates on the Search page, which asks Google Flights directly.
       const q = form.read();
       const nights = q.trip_type === "round_trip" ? [Math.min(Math.max(q.min_nights || 7, 3), 14)] : [7];
-      store.set(DATES_KEY, { ...store.get(DATES_KEY, {}), origin: q.origins[0], destinations: q.destinations.slice(0, 3),
-        depart_from: q.depart_from, depart_to: q.depart_to, nights, currency: q.currency });
-      location.hash = "#/dates";
+      store.set(FIND_KEY, { ...findState(), origin: q.origins[0], destinations: q.destinations.slice(0, 3), mode: "flex",
+        trip: "round_trip", depart_from: q.depart_from, depart_to: q.depart_to, nights, currency: q.currency });
+      location.hash = "#/search";
     });
     $("#sort").value = sort;
     $("#sort").onchange = (e) => { sort = e.target.value; renderResults(); };
@@ -524,6 +525,143 @@ function pageSearch() {
   }
   $(".search-card").addEventListener("submit", (e) => { e.preventDefault(); run(); });
   run();
+}
+
+// ---------- search: a known destination ----------
+const FIND_KEY = "f4c.find.v1";
+
+function findState() {
+  const old = store.get(DATES_KEY, null);  // the retired Dates page's form, carried over once
+  const base = { origin: PROFILE?.home || "YWG", destinations: [], mode: "exact", trip: "round_trip",
+    depart: addDays(14), ret: addDays(21), depart_from: addDays(7), depart_to: addDays(97), nights: [7],
+    adults: 1, currency: myCurrency() };
+  const s = { ...base, ...(old ? { origin: old.origin, destinations: old.destinations || [], depart_from: old.depart_from,
+    depart_to: old.depart_to, nights: old.nights || [7], mode: "flex" } : {}), ...store.get(FIND_KEY, {}) };
+  const today = isoDay(new Date());
+  if (s.depart < today) Object.assign(s, { depart: base.depart, ret: base.ret });
+  if (s.depart_from < today) Object.assign(s, { depart_from: base.depart_from, depart_to: base.depart_to });
+  return s;
+}
+
+function pageSearch() {
+  const s = findState();
+  app.innerHTML = `
+    <section class="hero"><div class="wrap">
+      <svg class="hero-plane" viewBox="0 0 24 24">${ICONS.plane}</svg>
+      <h1>${t("Куда летим?")}</h1>
+      <p>${t("Реальные рейсы и цены Google Flights на твои даты, плюс лоукостеры и стыковки. Если не знаешь, куда, загляни в «Куда полететь».")}</p>
+    </div></section>
+    <div class="wrap">
+      <form class="search-card find" autocomplete="off">
+        <div class="find-top">
+          ${seg("mode", [["exact", t("Точные даты")], ["flex", t("Гибкие даты")]], s.mode)}
+          <span data-show="exact">${seg("trip", [["round_trip", t("Туда-обратно")], ["one_way", t("В одну сторону")]], s.trip)}</span>
+          <select class="input" name="adults">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${n === s.adults ? " selected" : ""}>${npl(n, "passenger")}</option>`).join("")}</select>
+          <select class="input" name="currency">${CURRENCIES.map((c) => `<option value="${c}"${c === s.currency ? " selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select>
+        </div>
+        <div class="fields findf">
+          <div class="field" data-slot="origin"><span class="lbl">${t("Откуда")}</span></div>
+          <div class="field" data-slot="dests"><span class="lbl">${t("Куда")}</span></div>
+          <div class="field" data-show="exact"><span class="lbl">${t("Даты")}</span>
+            <div class="duo"><input type="date" name="depart" data-range="find" value="${s.depart}"><span data-show="rt">—</span><input type="date" name="ret" data-range="find" value="${s.ret}" data-show="rt"></div></div>
+          <div class="field" data-show="flex"><span class="lbl">${t("Вылет между")}</span>
+            <div class="duo"><input type="date" name="from" data-range="flex" value="${s.depart_from}"><span>—</span><input type="date" name="to" data-range="flex" value="${s.depart_to}"></div></div>
+          <div class="go"><button type="submit" class="btn primary big" data-busy=" ${t("Ищу…")}">${icon("search")} ${t("Найти")}</button></div>
+        </div>
+        <div class="nights-row" data-show="flex"><span class="lbl">${t("Ночей, до трёх вариантов")}</span>
+          <div class="pills" id="nights">${NIGHT_CHOICES.map((n) => `<button type="button" class="tog${s.nights.includes(n) ? " on" : ""}" data-n="${n}">${n}</button>`).join("")}</div></div>
+        <p class="hint" id="cost"></p>
+      </form>
+      <div id="fres"></div>
+    </div>`;
+  const f = $(".search-card");
+  const origin = chipInput({ values: [s.origin], label: placeLabel, search: placeSearch, placeholder: t("Город или код"), single: true });
+  const dests = chipInput({ values: s.destinations, label: placeLabel, search: placeSearch, placeholder: t("Например, Los Angeles") });
+  $('[data-slot="origin"]', f).append(origin.el);
+  $('[data-slot="dests"]', f).append(dests.el);
+  resolveNames([s.origin, ...s.destinations]).then(() => { origin.redraw(); dests.redraw(); });
+  const res = $("#fres");
+  const nightsSel = () => $$("#nights .on").map((b) => +b.dataset.n);
+  const mode = () => readSeg(f, "mode") || "exact";
+  const trip = () => readSeg(f, "trip") || "round_trip";
+
+  function layout() {
+    const m = mode(), rt = m === "flex" || trip() === "round_trip";
+    $$("[data-show]", f).forEach((el) => {
+      const k = el.dataset.show;
+      el.hidden = k === "rt" ? !rt : k !== m;
+    });
+    // Google queries this search will make; repeats within 6 hours come from the cache.
+    const n = Math.max(1, dests.values.length) * (m === "flex" ? Math.max(1, nightsSel().length) : 1);
+    $("#cost").textContent = t("Это {n} запрос(а) к Google. Повтор того же поиска в течение 6 часов бесплатный.", { n });
+  }
+  f.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-seg] button");
+    if (b) {
+      $$("button", b.parentElement).forEach((x) => x.classList.toggle("on", x === b));
+      layout();
+    }
+    const n = e.target.closest("[data-n]");
+    if (n) {
+      if (!n.classList.contains("on") && nightsSel().length >= 3) { toast(t("Можно выбрать до трёх вариантов")); return; }
+      n.classList.toggle("on");
+      layout();
+    }
+  });
+  f.addEventListener("input", layout);
+  layout();
+
+  function read() {
+    return { origin: origin.values[0] || PROFILE?.home || "YWG", destinations: dests.values.slice(0, 3), mode: mode(), trip: trip(),
+      depart: f.depart.value, ret: f.ret.value, depart_from: f.from.value, depart_to: f.to.value,
+      nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value };
+  }
+
+  async function runExact(q) {
+    const rt = q.trip === "round_trip";
+    if (rt && q.ret <= q.depart) { res.innerHTML = `<div class="alert">⚠️ ${t("Дата возвращения должна быть позже вылета")}</div>`; return; }
+    const nights = rt ? Math.round((fromIso(q.ret) - fromIso(q.depart)) / 86400000) : 0;
+    res.innerHTML = q.destinations.map((d, i) => `<section class="find-dest">
+        <div class="toolbar"><h2>${esc(names.get(d)?.name || d)} <span class="sub">${q.origin} → ${d} · ${fmtDay(q.depart)}${rt ? ` → ${fmtDay(q.ret)}` : ""}</span></h2></div>
+        <div class="find-flights" id="ff${i}"></div></section>`).join("")
+      + `<section class="find-dest"><div class="toolbar"><h2>${t("Лоукостеры и стыковки")} <span class="sub">${t("без расхода запросов Google")}</span></h2></div><div id="fcheap">${skeletons(3)}</div></section>`;
+    const flights = Promise.all(q.destinations.map((d, i) => mountFlights($(`#ff${i}`), {
+      origin: q.origin, dest: d, depart: q.depart, ret: rt ? q.ret : null, adults: q.adults, currency: q.currency })));
+    // The same day through the free sources: Ryanair, Wizz, self-transfers and the fare cache.
+    const params = { ...defaultParams(), origins: [q.origin], destinations: q.destinations, trip_type: q.trip,
+      depart_from: q.depart, depart_to: q.depart, min_nights: nights, max_nights: nights, passengers: q.adults, currency: q.currency };
+    const cheap = api("/api/search?group=false", { method: "POST", body: params }).then((data) => {
+      $("#fcheap").innerHTML = data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>`
+        : `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`;
+    }).catch((e) => { $("#fcheap").innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`; });
+    await busy($('button[type="submit"]', f), () => Promise.all([flights, cheap]));
+  }
+
+  async function runFlex(q) {
+    res.innerHTML = `<div class="toolbar"><h2>${t("Считаю…")}</h2></div>${skeletons(3)}`;
+    const body = { origin: q.origin, destinations: q.destinations, depart_from: q.depart_from, depart_to: q.depart_to,
+      nights: q.nights, currency: q.currency, passengers: q.adults };
+    try {
+      const m = await busy($('button[type="submit"]', f), () => api("/api/dates", { method: "POST", body }));
+      renderDates(res, m, body);
+    } catch (e) { res.innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`; }
+  }
+
+  function run() {
+    const q = read();
+    store.set(FIND_KEY, q);
+    store.del(DATES_KEY);
+    if (!q.destinations.length) {
+      res.innerHTML = empty("✈️", t("Куда летим?"), t("Выбери город в поле «Куда», например Los Angeles. Не знаешь, куда? Открой «Куда полететь»."),
+        `<a class="btn" href="#/explore">${t("Куда полететь")}</a>`);
+      return;
+    }
+    return q.mode === "flex" ? runFlex(q) : runExact(q);
+  }
+  f.addEventListener("submit", (e) => { e.preventDefault(); run(); });
+  if (s.destinations.length) run();
+  else res.innerHTML = empty("✈️", t("Куда летим?"), t("Выбери город в поле «Куда», например Los Angeles. Не знаешь, куда? Открой «Куда полететь»."),
+    `<a class="btn" href="#/explore">${t("Куда полететь")}</a>`);
 }
 
 function saveAsWatch(params) {
@@ -961,32 +1099,39 @@ function wireDrawer(dr, { adults = 1, currency = "cad" } = {}) {
   return { history, show };
 }
 
-async function checkFlights(o) {
+// Real flights from Google for one route and day, outbound first and then the returns for the chosen one.
+// Lives in any container: the drawer behind a card's "Flights" button, or the Search page itself.
+async function mountFlights(box, o) {
   const rt = !!o.ret;
-  const dr = openDrawer(`${o.title || o.dest}`, `${o.origin} → ${o.dest} · ${fmtDay(o.depart)}${rt ? ` → ${fmtDay(o.ret)}` : ` · ${t("в одну сторону")}`}`);
   const body = { origin: o.origin, destinations: [o.dest], depart: o.depart, return_date: o.ret || null,
     adults: o.adults || 1, currency: o.currency || "cad", max_stops: o.max_stops ?? null };
-  const { history, show } = wireDrawer(dr, body);
+  const { history, show } = wireDrawer({ body: box }, body);
 
-  dr.body.addEventListener("click", async (e) => {
+  box.addEventListener("click", async (e) => {
     const tk = e.target.closest("[data-token]");
     if (!tk) return;
-    history.push(dr.body.innerHTML);
+    history.push(box.innerHTML);
     const node = tk.closest(".itin").cloneNode(true);
     node.querySelector(".itin-actions")?.remove();
     show(`<button class="btn ghost sm" data-back>${icon("back")} ${t("Назад к рейсам туда")}</button><div class="section-title">${t("Туда")}</div>${node.outerHTML}<div class="section-title">${t("Обратно")}</div>${skeletons(2)}`);
     try {
       const v = await api("/api/flights/check", { method: "POST", body: { ...body, departure_token: tk.dataset.token } });
-      dr.body.lastElementChild.remove();
-      dr.body.insertAdjacentHTML("beforeend", flightsHtml(v, { returns: true }));
-    } catch (err) { dr.body.insertAdjacentHTML("beforeend", `<div class="alert">⚠️ ${esc(err.message)}</div>`); }
+      box.lastElementChild.remove();
+      box.insertAdjacentHTML("beforeend", flightsHtml(v, { returns: true }));
+    } catch (err) { box.insertAdjacentHTML("beforeend", `<div class="alert">⚠️ ${esc(err.message)}</div>`); }
   });
 
   show(skeletons(3));
   try {
     const v = await api("/api/flights/check", { method: "POST", body });
     show(flightsHtml(v, { pickable: rt }));
-  } catch (err) { show(`<div class="alert">⚠️ ${esc(err.message)}</div>`); }
+    return v;
+  } catch (err) { show(`<div class="alert">⚠️ ${esc(err.message)}</div>`); return null; }
+}
+
+function checkFlights(o) {
+  const dr = openDrawer(`${o.title || o.dest}`, `${o.origin} → ${o.dest} · ${fmtDay(o.depart)}${o.ret ? ` → ${fmtDay(o.ret)}` : ` · ${t("в одну сторону")}`}`);
+  return mountFlights(dr.body, o);
 }
 
 document.addEventListener("click", (e) => {
@@ -1000,142 +1145,77 @@ document.addEventListener("click", (e) => {
   });
 });
 
-// ---------- best dates ----------
-const DATES_KEY = "f4c.dates.v2";
+// ---------- price calendar (flexible dates) ----------
+const DATES_KEY = "f4c.dates.v2";  // the old Dates page's saved form, read once to carry it over
 const NIGHT_CHOICES = [3, 4, 5, 6, 7, 8, 9, 10, 12, 14];
 
-function pageDates() {
-  const saved = store.get(DATES_KEY, {});
-  const s = { origin: PROFILE?.home || "YWG", destinations: [], depart_from: addDays(7), depart_to: addDays(97), nights: [7], currency: myCurrency(), ...saved };
-  if (s.depart_from < isoDay(new Date())) Object.assign(s, { depart_from: addDays(7), depart_to: addDays(97) });
-  app.innerHTML = `<div class="wrap">
-    <div class="page-head"><div><h1>${t("Лучшие даты")}</h1><p>${t("Цена на каждый день вылета, как в календаре Google Flights. Выбери направление и сколько ночей хочешь.")}</p></div></div>
-    <form class="search-card" style="margin-top:0" autocomplete="off">
-      <div class="fields datesf">
-        <div class="field" data-slot="origin"><span class="lbl">${t("Откуда")}</span></div>
-        <div class="field" data-slot="dests"><span class="lbl">${t("Куда")}</span></div>
-        <div class="field"><span class="lbl">${t("Вылет между")}</span>
-          <div class="duo"><input type="date" name="from" data-range="dates" value="${s.depart_from}"><span>—</span><input type="date" name="to" data-range="dates" value="${s.depart_to}"></div></div>
-        <div class="go"><button type="submit" class="btn primary big" data-busy=" ${t("Считаю…")}">${icon("search")} ${t("Посчитать")}</button></div>
-      </div>
-      <div class="nights-row"><span class="lbl">${t("Ночей, до трёх вариантов")}</span>
-        <div class="pills" id="nights">${NIGHT_CHOICES.map((n) => `<button type="button" class="tog${s.nights.includes(n) ? " on" : ""}" data-n="${n}">${n}</button>`).join("")}</div>
-        <select class="input" name="currency">${CURRENCIES.map((c) => `<option value="${c}" ${c === s.currency ? "selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select>
-      </div>
-      <p class="hint" id="cost"></p>
-    </form>
-    <div id="dres"></div></div>`;
-  const f = $(".search-card");
-  const origin = chipInput({ values: [s.origin], label: placeLabel, search: placeSearch, placeholder: t("Город или код") });
-  const dests = chipInput({ values: s.destinations, label: placeLabel, search: placeSearch, placeholder: t("Например, Cancun") });
-  $('[data-slot="origin"]', f).append(origin.el);
-  $('[data-slot="dests"]', f).append(dests.el);
-  resolveNames([s.origin, ...s.destinations]).then(() => { origin.redraw(); dests.redraw(); });
-  const res = $("#dres");
-  const nightsSel = () => $$("#nights .on").map((b) => +b.dataset.n);
-  const showCost = () => {
-    const n = Math.max(1, dests.values.length) * Math.max(1, nightsSel().length);
-    $("#cost").textContent = t("Это {n} поиск(а) Google. Ответы кэшируются на 6 часов, повторный запрос бесплатный.", { n });
-  };
-  $("#nights").onclick = (e) => {
-    const b = e.target.closest("[data-n]");
+function bars(stats, title) {
+  const vals = stats.map((x) => x.median).filter((v) => v != null);
+  if (!vals.length) return `<div class="panel"><h2>${title}</h2><p class="desc">${t("Мало данных.")}</p></div>`;
+  const max = Math.max(...vals), min = Math.min(...vals);
+  const best = stats.find((x) => x.median === min);
+  return `<div class="panel"><h2>${title}</h2><p class="desc">${t("Лучше всего: {d}. Медиана самых дешёвых цен по дням.", { d: `<b>${WD()[best.weekday]}</b>` })}</p>
+    <div class="bars">${stats.map((x) => `<div class="bar${x.median === min ? " best" : ""}">
+      <b>${x.median != null ? Math.round(x.median) : "—"}</b><i style="height:${x.median != null ? 18 + 82 * (x.median / max) : 4}%"></i><span>${WD()[x.weekday]}</span></div>`).join("")}</div></div>`;
+}
+
+function calendarHtml(days) {
+  // Month grids with a price on every day; colour runs from cheapest (green) to dearest.
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const prices = days.map((d) => d.price);
+  const lo = Math.min(...prices), hi = Math.max(...prices);
+  const first = fromIso(days[0].date), last = fromIso(days[days.length - 1].date);
+  let html = "";
+  for (let y = first.getFullYear(), mo = first.getMonth(); new Date(y, mo, 1) <= last; mo++) {
+    if (mo > 11) { mo = 0; y++; }
+    const start = new Date(y, mo, 1);
+    const dim = new Date(y, mo + 1, 0).getDate();
+    let cells = '<span class="pc-pad"></span>'.repeat(dowMon(start));
+    for (let d = 1; d <= dim; d++) {
+      const iso = `${y}-${pad2(mo + 1)}-${pad2(d)}`;
+      const c = byDate.get(iso);
+      if (!c) { cells += `<span class="pc-day none"><i>${d}</i></span>`; continue; }
+      const x = hi > lo ? (c.price - lo) / (hi - lo) : 0;
+      const tone = x < 0.2 ? "t0" : x < 0.45 ? "t1" : x < 0.75 ? "t2" : "t3";
+      cells += `<button type="button" class="pc-day ${tone}${c.price === lo ? " best" : ""}" data-d="${iso}" data-dest="${esc(c.destination)}" title="${esc(c.price_text)}"><i>${d}</i><b>${Math.round(c.price)}</b></button>`;
+    }
+    html += `<div class="pc-month"><div class="dp-title">${esc(monthTitle(y, mo))}</div><div class="pc-grid">${WD().map((w) => `<span class="dp-wd">${w}</span>`).join("")}${cells}</div></div>`;
+  }
+  return `<div class="pc-months">${html}</div><div class="legend"><span class="pc-key t0"></span>${t("дешевле")}<span class="pc-key t3"></span>${t("дороже")}</div>`;
+}
+
+function renderDates(res, m, body) {
+  const keys = Object.keys(m.calendar || {}).sort((a, b) => a - b);
+  if (!keys.length) {
+    res.innerHTML = empty("🧭", t("Нет цен на эти даты"), m.source === "google"
+      ? t("Google не нашёл рейсов по этому маршруту. Попробуй соседний аэропорт или другие даты.")
+      : t("По этому направлению мало свежих поисков. Расширь окно дат, разреши пересадки или проверь конкретные даты через «Маршрут»."));
+    return;
+  }
+  let tab = keys[0];
+  const sourceNote = m.source === "google" ? t("Цены Google Flights за 1 взрослого, туда-обратно.") : `⚠️ ${t("Без ключа SerpApi данные из кэша Travelpayouts, их мало.")}`;
+  res.innerHTML = `
+    <div class="toolbar"><h2>${t("Самые дешёвые комбинации")}</h2><span class="hint" style="margin:0">${esc(sourceNote)}</span></div>
+    <div class="cards">${m.top.slice(0, 6).map((o, i) => card(o, { i })).join("")}</div>
+    <div class="wd-grid" style="margin-top:16px">${bars(m.depart_weekdays, t("День вылета"))}${bars(m.return_weekdays, t("День возвращения"))}</div>
+    <div class="panel" style="margin-top:16px"><div class="pc-head"><div><h2>${t("Календарь цен")}</h2><p class="desc">${t("Нажми на день, чтобы увидеть реальные рейсы.")}</p></div>
+      ${keys.length > 1 ? seg("pcn", keys.map((k) => [k, npl(+k, "night")]), tab) : `<span class="tag">${npl(+tab, "night")}</span>`}</div>
+      <div id="pcal">${calendarHtml(m.calendar[tab])}</div></div>`;
+  const pcn = $('[data-seg="pcn"]');
+  if (pcn) pcn.onclick = (e) => {
+    const b = e.target.closest("button");
     if (!b) return;
-    if (!b.classList.contains("on") && nightsSel().length >= 3) { toast(t("Можно выбрать до трёх вариантов")); return; }
-    b.classList.toggle("on");
-    showCost();
+    tab = b.dataset.v;
+    $$("button", pcn).forEach((x) => x.classList.toggle("on", x === b));
+    $("#pcal").innerHTML = calendarHtml(m.calendar[tab]);
   };
-  f.addEventListener("input", showCost);
-  f.addEventListener("click", () => setTimeout(showCost));
-  showCost();
-
-  async function run() {
-    const body = {
-      origin: origin.values[origin.values.length - 1] || PROFILE?.home || "YWG", destinations: dests.values.slice(0, 3),
-      depart_from: f.from.value, depart_to: f.to.value, nights: nightsSel().length ? nightsSel() : [7], currency: f.currency.value,
-    };
-    store.set(DATES_KEY, body);
-    if (!body.destinations.length) {
-      res.innerHTML = empty("🗓", t("Куда летим?"), t("Выбери город в поле «Куда», например Cancun или Lisbon."));
-      return;
-    }
-    res.innerHTML = `<div class="toolbar"><h2>${t("Считаю…")}</h2></div>${skeletons(3)}`;
-    try {
-      const m = await busy($('button[type="submit"]', f), () => api("/api/dates", { method: "POST", body }));
-      renderDates(m, body);
-    } catch (e) { res.innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`; }
-  }
-
-  function bars(stats, title) {
-    const vals = stats.map((x) => x.median).filter((v) => v != null);
-    if (!vals.length) return `<div class="panel"><h2>${title}</h2><p class="desc">${t("Мало данных.")}</p></div>`;
-    const max = Math.max(...vals), min = Math.min(...vals);
-    const best = stats.find((x) => x.median === min);
-    return `<div class="panel"><h2>${title}</h2><p class="desc">${t("Лучше всего: {d}. Медиана самых дешёвых цен по дням.", { d: `<b>${WD()[best.weekday]}</b>` })}</p>
-      <div class="bars">${stats.map((x) => `<div class="bar${x.median === min ? " best" : ""}">
-        <b>${x.median != null ? Math.round(x.median) : "—"}</b><i style="height:${x.median != null ? 18 + 82 * (x.median / max) : 4}%"></i><span>${WD()[x.weekday]}</span></div>`).join("")}</div></div>`;
-  }
-
-  function calendarHtml(days) {
-    // Month grids with a price on every day; colour runs from cheapest (green) to dearest.
-    const byDate = new Map(days.map((d) => [d.date, d]));
-    const prices = days.map((d) => d.price);
-    const lo = Math.min(...prices), hi = Math.max(...prices);
-    const first = fromIso(days[0].date), last = fromIso(days[days.length - 1].date);
-    let html = "";
-    for (let y = first.getFullYear(), mo = first.getMonth(); new Date(y, mo, 1) <= last; mo++) {
-      if (mo > 11) { mo = 0; y++; }
-      const start = new Date(y, mo, 1);
-      const dim = new Date(y, mo + 1, 0).getDate();
-      let cells = '<span class="pc-pad"></span>'.repeat(dowMon(start));
-      for (let d = 1; d <= dim; d++) {
-        const iso = `${y}-${pad2(mo + 1)}-${pad2(d)}`;
-        const c = byDate.get(iso);
-        if (!c) { cells += `<span class="pc-day none"><i>${d}</i></span>`; continue; }
-        const x = hi > lo ? (c.price - lo) / (hi - lo) : 0;
-        const tone = x < 0.2 ? "t0" : x < 0.45 ? "t1" : x < 0.75 ? "t2" : "t3";
-        cells += `<button type="button" class="pc-day ${tone}${c.price === lo ? " best" : ""}" data-d="${iso}" data-dest="${esc(c.destination)}" title="${esc(c.price_text)}"><i>${d}</i><b>${Math.round(c.price)}</b></button>`;
-      }
-      html += `<div class="pc-month"><div class="dp-title">${esc(monthTitle(y, mo))}</div><div class="pc-grid">${WD().map((w) => `<span class="dp-wd">${w}</span>`).join("")}${cells}</div></div>`;
-    }
-    return `<div class="pc-months">${html}</div><div class="legend"><span class="pc-key t0"></span>${t("дешевле")}<span class="pc-key t3"></span>${t("дороже")}</div>`;
-  }
-
-  function renderDates(m, body) {
-    const keys = Object.keys(m.calendar || {}).sort((a, b) => a - b);
-    if (!keys.length) {
-      res.innerHTML = empty("🧭", t("Нет цен на эти даты"), m.source === "google"
-        ? t("Google не нашёл рейсов по этому маршруту. Попробуй соседний аэропорт или другие даты.")
-        : t("По этому направлению мало свежих поисков. Расширь окно дат, разреши пересадки или проверь конкретные даты через «Маршрут»."));
-      return;
-    }
-    let tab = keys[0];
-    const sourceNote = m.source === "google" ? t("Цены Google Flights за 1 взрослого, туда-обратно.") : `⚠️ ${t("Без ключа SerpApi данные из кэша Travelpayouts, их мало.")}`;
-    res.innerHTML = `
-      <div class="toolbar"><h2>${t("Самые дешёвые комбинации")}</h2><span class="hint" style="margin:0">${esc(sourceNote)}</span></div>
-      <div class="cards">${m.top.slice(0, 6).map((o, i) => card(o, { i })).join("")}</div>
-      <div class="wd-grid" style="margin-top:16px">${bars(m.depart_weekdays, t("День вылета"))}${bars(m.return_weekdays, t("День возвращения"))}</div>
-      <div class="panel" style="margin-top:16px"><div class="pc-head"><div><h2>${t("Календарь цен")}</h2><p class="desc">${t("Нажми на день, чтобы увидеть реальные рейсы.")}</p></div>
-        ${keys.length > 1 ? seg("pcn", keys.map((k) => [k, npl(+k, "night")]), tab) : `<span class="tag">${npl(+tab, "night")}</span>`}</div>
-        <div id="pcal">${calendarHtml(m.calendar[tab])}</div></div>`;
-    const pcn = $('[data-seg="pcn"]');
-    if (pcn) pcn.onclick = (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      tab = b.dataset.v;
-      $$("button", pcn).forEach((x) => x.classList.toggle("on", x === b));
-      $("#pcal").innerHTML = calendarHtml(m.calendar[tab]);
-    };
-    $("#pcal").parentElement.onclick = (e) => {
-      const d = e.target.closest(".pc-day[data-d]");
-      if (!d) return;
-      const ret = new Date(fromIso(d.dataset.d).getTime() + +tab * 86400000);
-      checkFlights({ origin: body.origin, dest: d.dataset.dest, title: names.get(d.dataset.dest)?.name || d.dataset.dest,
-        depart: d.dataset.d, ret: toIso(ret), adults: 1, currency: body.currency });
-    };
-  }
-  f.addEventListener("submit", (e) => { e.preventDefault(); run(); });
-  if (s.destinations.length) run();
-  else res.innerHTML = empty("🗓", t("Куда летим?"), t("Выбери город в поле «Куда», например Cancun или Lisbon."));
+  $("#pcal").parentElement.onclick = (e) => {
+    const d = e.target.closest(".pc-day[data-d]");
+    if (!d) return;
+    const ret = new Date(fromIso(d.dataset.d).getTime() + +tab * 86400000);
+    checkFlights({ origin: body.origin, dest: d.dataset.dest, title: names.get(d.dataset.dest)?.name || d.dataset.dest,
+      depart: d.dataset.d, ret: toIso(ret), adults: 1, currency: body.currency });
+  };
 }
 
 // ---------- door-to-door route ----------
@@ -2493,7 +2573,8 @@ function route() {
   if (page === "watches" && id) return pageWatch(+id).catch(fail);
   if (page === "watches") return pageWatches().catch(fail);
   if (page === "reports") return pageReports().catch(fail);
-  if (page === "dates") return pageDates();
+  if (page === "dates") { location.hash = "#/search"; return; }  // merged into Search (flexible dates)
+  if (page === "explore") return pageExplore();
   if (page === "plan") return pagePlan();
   if (page === "tours") return pageTours();
   if (page === "stats") return pageStats().catch(fail);

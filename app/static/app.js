@@ -776,6 +776,7 @@ function watchTags(w) {
     p.max_price ? t("до {p}", { p: `${p.max_price} ${p.currency.toUpperCase()}` }) : "",
     p.passengers > 1 ? npl(p.passengers, "passenger") : "",
     p.depart_weekdays.length ? `${t("вылет")}: ${p.depart_weekdays.map((d) => WD()[d]).join(", ")}` : "",
+    w.target_price ? `🎯 ${t("цель {p}", { p: `${w.target_price} ${p.currency.toUpperCase()}` })}` : "",
   ].filter(Boolean).map((x) => `<span class="tag">${x}</span>`).join("");
 }
 
@@ -898,6 +899,7 @@ async function pageEditor(id) {
           <div class="opt wide"><span class="lbl">${t("Название")}</span><input class="input" name="name" required maxlength="80" value="${esc(w.name)}" placeholder="${t("Например: Канкун на Новый год")}"></div>
           <div class="opt"><span class="lbl">${t("Вариантов в отчёте")}</span><input class="input" type="number" name="top_n" min="1" max="50" value="${w.top_n}"></div>
           <div class="opt"><span class="lbl">${t("Подсвечивать падение цены от, %")}</span><input class="input" type="number" name="alert_drop_pct" min="0" max="90" value="${w.alert_drop_pct}"></div>
+          ${w.kind === "tours" ? "" : `<div class="opt"><span class="lbl">🎯 ${t("Целевая цена")}</span><input class="input" type="number" name="target_price" min="1" step="1" value="${w.target_price ?? ""}" placeholder="${t("например, 350")}"><p class="hint">${t("Напишу сразу, как лучшая цена опустится до неё, не дожидаясь утра. Проверка каждые 3 часа, без расхода кредитов Google.")}</p></div>`}
           <div class="opt"><span class="lbl">${t("Проверять в Google Flights, топ")}</span><input class="input" type="number" name="verify_top" min="0" max="5" value="${w.verify_top ?? 0}"><p class="hint">${t("0 = выкл. Каждая проверка тратит кредит SerpApi.")}</p></div>
           <div class="opt"><span class="lbl">${t("Когда присылать")}</span>${seg("always", [["1", t("Каждый день")], ["0", t("Только при падении")]], w.report_always ? "1" : "0")}</div>
           <div class="opt"><span class="lbl">${t("Статус")}</span><label class="switch-row"><span class="switch"><input type="checkbox" name="active" ${w.active ? "checked" : ""}><span></span></span>${t("Включена")}</label></div>
@@ -922,6 +924,7 @@ async function pageEditor(id) {
     const body = {
       name: f.name.value.trim(), active: f.active.checked, top_n: +f.top_n.value, alert_drop_pct: +f.alert_drop_pct.value,
       verify_top: +f.verify_top.value, report_always: readSeg(f, "always") === "1", kind: w.kind || "flights",
+      target_price: f.target_price?.value ? +f.target_price.value : null,
       ...(isTour ? { tour: pf.read(), params: w.params } : { params: pf.read() }),
     };
     try {

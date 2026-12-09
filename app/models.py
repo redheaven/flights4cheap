@@ -152,6 +152,7 @@ class WatchIn(BaseModel):
     alert_drop_pct: float = Field(10, ge=0, le=90)
     report_always: bool = True  # False: only report when there is a drop or a new low
     verify_top: int = Field(0, ge=0, le=5)  # re-check the N cheapest in Google Flights; costs API credits
+    target_price: float | None = Field(None, gt=0)  # message right away when the best fare reaches it
 
 
 class Watch(WatchIn):

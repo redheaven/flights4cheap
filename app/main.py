@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from app.auth.service import AuthError, AuthService, LoginResult
 from app.auth.store import AuthStore, Session, User
 from app.avatar import parse_avatar
+from app.alerts import PriceAlerts
 from app.cache import ApiCache, stale_used
 from app.config import Settings
 from app.context import current_is_admin, current_user
@@ -149,7 +150,8 @@ async def lifespan(app: FastAPI):
                            bot=bot, quota=quota, credits=(0.0, None), visa_table=visa_table, api_cache=api_cache).items():
         setattr(app.state, key, value)
     auth.bootstrap()
-    tasks = [asyncio.create_task(reporter.loop())]
+    alerts = PriceAlerts(service, repo, store, notifiers_factory(s, client), s.public_url)
+    tasks = [asyncio.create_task(reporter.loop()), asyncio.create_task(alerts.loop())]
     if bot:
         await bot.init()
         tasks.append(asyncio.create_task(bot.poll()))

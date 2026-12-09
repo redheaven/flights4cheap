@@ -431,6 +431,15 @@ function noResults(q) {
     named ? `<button class="btn primary" id="gtry">${t("Цены на каждый день из Google Flights")}</button>` : "");
 }
 
+// A source was down and older cached prices stood in: say from when, so nobody books on a stale number.
+function staleNote(iso) {
+  if (!iso) return "";
+  const at = new Date(iso);
+  const hm = at.toTimeString().slice(0, 5);
+  const when = at.toDateString() === new Date().toDateString() ? hm : `${fmtDay(toIso(at))} ${hm}`;
+  return `<div class="alert stale">⚠️ ${t("Источник цен сейчас не отвечает, показаны сохранённые цены от {t}. Перед покупкой проверь на сайте.", { t: esc(when) })}</div>`;
+}
+
 const skeletons = (n = 6) => `<div class="cards">${'<div class="skel"></div>'.repeat(n)}</div>`;
 const empty = (e, h, p, extra = "") => `<div class="empty"><div class="e">${e}</div><h3>${h}</h3><p>${p}</p>${extra}</div>`;
 
@@ -456,6 +465,7 @@ function pageExplore() {
   const p = { ...defaultParams(), ...(saved || {}) };
   if (p.depart_from < isoDay(new Date())) Object.assign(p, { depart_from: addDays(7), depart_to: addDays(90) });
   let offers = [];
+  let staleSince = null;
   let group = store.get("f4c.group", true);
   let sort = "price";
 
@@ -487,7 +497,7 @@ function pageExplore() {
           <button class="btn dark sm" id="save">${icon("bell")} ${t("Следить за ценой")}</button>
         </div>
       </div>
-      ${statsTiles(offers)}
+      ${staleNote(staleSince)}${statsTiles(offers)}
       ${offers.length ? `<div class="cards">${sorted.map((o, i) => card(o, { i })).join("")}</div>`
         : noResults(form.read())}`;
     $("#gtry")?.addEventListener("click", () => {
@@ -518,6 +528,7 @@ function pageExplore() {
     try {
       const data = await busy(btn, () => api(`/api/search?group=${group}`, { method: "POST", body: params }));
       offers = data.offers;
+      staleSince = data.stale_since;
       renderResults();
     } catch (e) {
       results.innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`;
@@ -631,8 +642,8 @@ function pageSearch() {
     const params = { ...defaultParams(), origins: [q.origin], destinations: q.destinations, trip_type: q.trip,
       depart_from: q.depart, depart_to: q.depart, min_nights: nights, max_nights: nights, passengers: q.adults, currency: q.currency };
     const cheap = api("/api/search?group=false", { method: "POST", body: params }).then((data) => {
-      $("#fcheap").innerHTML = data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>`
-        : `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`;
+      $("#fcheap").innerHTML = staleNote(data.stale_since) + (data.offers.length ? `<div class="cards">${data.offers.slice(0, 12).map((o, i) => card(o, { i })).join("")}</div>`
+        : `<p class="hint">${t("На эти даты у лоукостеров и в кэше ничего: смотри рейсы Google выше.")}</p>`);
     }).catch((e) => { $("#fcheap").innerHTML = `<div class="alert">⚠️ ${esc(e.message)}</div>`; });
     await busy($('button[type="submit"]', f), () => Promise.all([flights, cheap]));
   }
@@ -999,7 +1010,7 @@ function flightsHtml(view, { pickable = false, returns = false } = {}) {
   const bad = view.itineraries.filter((v) => !v.ok);
   const p = view.profile || {};
   const entry = view.itineraries[0]?.entry;
-  return `${insightHtml(view.insight)}
+  return `${staleNote(view.stale_since)}${insightHtml(view.insight)}
     <div class="rules">
       ${p.min_layover ? `<span class="tag">⏱ ${t("пересадка от {t}", { t: esc(p.min_layover) })}</span>` : ""}
       ${p.bags != null ? `<span class="tag">🎒 ${p.bags ? t("ручная кладь в цене") : t("только личная вещь")}</span>` : ""}
@@ -1195,7 +1206,7 @@ function renderDates(res, m, body) {
   let tab = keys[0];
   const sourceNote = m.source === "google" ? t("Цены Google Flights за 1 взрослого, туда-обратно.") : `⚠️ ${t("Без ключа SerpApi данные из кэша Travelpayouts, их мало.")}`;
   res.innerHTML = `
-    <div class="toolbar"><h2>${t("Самые дешёвые комбинации")}</h2><span class="hint" style="margin:0">${esc(sourceNote)}</span></div>
+    ${staleNote(m.stale_since)}<div class="toolbar"><h2>${t("Самые дешёвые комбинации")}</h2><span class="hint" style="margin:0">${esc(sourceNote)}</span></div>
     <div class="cards">${m.top.slice(0, 6).map((o, i) => card(o, { i })).join("")}</div>
     <div class="wd-grid" style="margin-top:16px">${bars(m.depart_weekdays, t("День вылета"))}${bars(m.return_weekdays, t("День возвращения"))}</div>
     <div class="panel" style="margin-top:16px"><div class="pc-head"><div><h2>${t("Календарь цен")}</h2><p class="desc">${t("Нажми на день, чтобы увидеть реальные рейсы.")}</p></div>
@@ -2202,7 +2213,7 @@ function cachePanel(st) {
     const total = c.hit + c.shared + c.miss;
     const saved = total ? Math.round(((c.hit + c.shared) / total) * 100) : 0;
     return `<div class="trow"><div class="avatar">⚡</div><div><b>${esc(names[ns] || ns)}</b><div class="hint" style="margin:0">${t("из кэша {p}%", { p: saved })}</div></div>
-      <div class="hint" style="margin:0">${t("кэш: {h} · общие: {s} · запросы в API: {m}", { h: c.hit, s: c.shared, m: c.miss })}</div><span></span></div>`;
+      <div class="hint" style="margin:0">${t("кэш: {h} · общие: {s} · запросы в API: {m}", { h: c.hit, s: c.shared, m: c.miss })}${c.stale ? ` · ${t("сохранённые ответы при сбое API: {n}", { n: c.stale })}` : ""}</div><span></span></div>`;
   }).join("");
   const kb = Math.round(st.stored.bytes / 1024);
   return `<div class="panel"><h2>${t("Кэш API")}</h2>

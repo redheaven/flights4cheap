@@ -9,7 +9,7 @@ from app.auth import oauth, totp
 from app.auth.passwords import hash_password, verify_password
 from app.auth.ratelimit import RateLimiter
 from app.models import Profile
-from app.scheduler import is_due
+from app.scheduler import is_due, is_warm_time
 from app.telegram_bot import start_token
 from tests.test_api import app_env, register, window  # noqa: F401  (fixtures)
 
@@ -226,3 +226,43 @@ def test_secrets_are_read_from_files(tmp_path, monkeypatch):
     (tmp_path / "custom").write_text("x")
     monkeypatch.setenv("TRAVELPAYOUTS_TOKEN_FILE", str(tmp_path / "custom"))
     assert config.secret("TRAVELPAYOUTS_TOKEN") == "x"
+
+
+def test_cache_is_warmed_once_shortly_before_the_report():
+    from datetime import date, datetime, timezone
+    p = Profile(report_time="08:00", timezone="Europe/Oslo")
+    at = lambda h, m: datetime(2027, 1, 10, h - 1, m, tzinfo=timezone.utc)  # Oslo is UTC+1 in January  # noqa: E731
+    assert not is_warm_time(at(7, 0), p, None, None)            # too early
+    assert is_warm_time(at(7, 20), p, None, None)               # 40 min before
+    assert not is_warm_time(at(7, 20), p, None, date(2027, 1, 10))  # already warmed today
+    assert not is_warm_time(at(8, 5), p, None, None)            # the report's own time: no point any more
+    assert not is_warm_time(at(7, 20), p, date(2027, 1, 10), None)  # report already sent
+
+
+def test_warm_tick_runs_the_watches_once_without_recording():
+    import asyncio
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.scheduler import DailyReporter
+
+    runs = []
+
+    class Service:
+        async def run_watch(self, w, now, record=True):
+            runs.append((w, record))
+
+    class Repo:
+        def users_with_active_watches(self): return [7]
+        def get_profile(self, uid): return Profile(report_time="08:00", timezone="Europe/Oslo")
+        def last_report_on(self, uid): return None
+        def list_watches(self, uid, active_only=False): return ["trd-gdn", "trd-krk"]
+
+    auth = SimpleNamespace(get=lambda uid: SimpleNamespace(id=uid, is_admin=False, disabled=False))
+    r = DailyReporter(Service(), Repo(), auth, lambda u, p: [])
+    at = datetime(2027, 1, 10, 6, 30, tzinfo=timezone.utc)  # 07:30 in Oslo
+
+    async def run():
+        first, second = r.warm_tick(at), r.warm_tick(at)
+        await asyncio.gather(*r._tasks)
+        return first, second
+    assert asyncio.run(run()) == ([7], []) and runs == [("trd-gdn", False), ("trd-krk", False)]

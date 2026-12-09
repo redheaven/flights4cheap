@@ -153,6 +153,8 @@ async def lifespan(app: FastAPI):
     auth = AuthService(store, s, client, on_new_user=on_new_user)
     reporter = DailyReporter(service, repo, store, notifiers_factory(s, client), s.public_url, fx=trips.fx)
     bot = TelegramBot(s.telegram_bot_token, client, store, repo, places) if s.telegram_enabled else None
+    if bot:
+        bot.flights, bot.trips, bot.public_url = service, trips, s.public_url
     for key, value in dict(settings=s, repo=repo, store=store, auth=auth, service=service, trips=trips, reporter=reporter,
                            bot=bot, quota=quota, credits=(0.0, None), visa_table=visa_table, api_cache=api_cache).items():
         setattr(app.state, key, value)

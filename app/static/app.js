@@ -553,13 +553,26 @@ function pageExplore() {
 // ---------- search: a known destination ----------
 const FIND_KEY = "f4c.find.v1";
 
+// A search shared as a link (the Telegram bot sends these): #/search?from=TRD&to=GDN&d=2027-01-10&r=2027-01-17
+function linkState() {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  if (!q.get("to")) return {};
+  const out = { destinations: q.get("to").toUpperCase().split(",").slice(0, 3), mode: "exact" };
+  if (q.get("from")) out.origin = q.get("from").toUpperCase();
+  if (q.get("d")) out.depart = q.get("d");
+  out.trip = q.get("r") ? "round_trip" : "one_way";
+  if (q.get("r")) out.ret = q.get("r");
+  if (q.get("n")) out.adults = Math.max(1, Math.min(6, +q.get("n") || 1));
+  return out;
+}
+
 function findState() {
   const old = store.get(DATES_KEY, null);  // the retired Dates page's form, carried over once
   const base = { origin: PROFILE?.home || "YWG", destinations: [], mode: "exact", trip: "round_trip",
     depart: addDays(14), ret: addDays(21), depart_from: addDays(7), depart_to: addDays(97), nights: [7],
     adults: 1, currency: myCurrency() };
   const s = { ...base, ...(old ? { origin: old.origin, destinations: old.destinations || [], depart_from: old.depart_from,
-    depart_to: old.depart_to, nights: old.nights || [7], mode: "flex" } : {}), ...store.get(FIND_KEY, {}) };
+    depart_to: old.depart_to, nights: old.nights || [7], mode: "flex" } : {}), ...store.get(FIND_KEY, {}), ...linkState() };
   const today = isoDay(new Date());
   if (s.depart < today) Object.assign(s, { depart: base.depart, ret: base.ret });
   if (s.depart_from < today) Object.assign(s, { depart_from: base.depart_from, depart_to: base.depart_to });

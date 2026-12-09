@@ -242,6 +242,13 @@ class Repository:
                           (w.name, int(w.active), self._config(w), watch_id, user_id))
         return self.get_watch(watch_id, user_id) if cur.rowcount else None
 
+    def user_id_by_chat(self, chat_id: str) -> int | None:
+        """Who linked this Telegram chat in their profile."""
+        for r in self.db.query("SELECT user_id, data FROM profiles WHERE data LIKE ?", (f'%"{chat_id}"%',)):
+            if str(json.loads(r["data"]).get("telegram_chat_id") or "") == str(chat_id):
+                return r["user_id"]
+        return None
+
     # --- target-price alerts --------------------------------------------------
     def last_alert(self, watch_id: int) -> tuple[float, datetime] | None:
         r = self.db.one("SELECT price, alerted_at FROM watch_alerts WHERE watch_id = ? AND alerted_at IS NOT NULL", (watch_id,))

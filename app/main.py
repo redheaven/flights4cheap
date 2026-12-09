@@ -29,11 +29,12 @@ from app.db import Database, Repository
 from app.filters import cheapest_per_destination
 from app.i18n import get_lang, set_lang, tr, using
 from app.models import Profile, SearchParams, TourParams, Watch, WatchIn
+from app.push import PushNotifier, load_or_create_key, public_key
 from app.notify import EmailNotifier, Notifier, TelegramNotifier, deliver
 from app.places import load_directory
 from app.presenter import deal_view, money, offer_view, short_date
 from app.quota import SerpApiQuota
-from app.report import build
+from app.report import Report, build
 from app.scheduler import DailyReporter
 from app.service import FlightService, SearchTooBroad, WatchResult
 from app.sources import SourceError, SourceQuery
@@ -98,9 +99,16 @@ async def with_staleness(work) -> dict:
     return out
 
 
-def notifiers_factory(s: Settings, client: httpx.AsyncClient):
+def push_contact(s: Settings) -> str:
+    """Push services want a way to reach whoever runs the server: the site's address will do."""
+    return s.public_url if s.public_url.startswith("https://") else "mailto:admin@localhost"
+
+
+def notifiers_factory(s: Settings, client: httpx.AsyncClient, repo: Repository | None = None, vapid=None):
     def notifiers_for(user: User, profile: Profile) -> list[Notifier]:
         out: list[Notifier] = []
+        if "push" in profile.channels and vapid and repo and repo.push_subscriptions(user.id):
+            out.append(PushNotifier(vapid, push_contact(s), repo, user.id, f"{s.public_url.rstrip('/')}/#/reports"))
         chat = profile.telegram_chat_id or (s.telegram_chat_id if user.is_admin else "")
         if "telegram" in profile.channels and s.telegram_enabled and chat:
             out.append(TelegramNotifier(s.telegram_bot_token, chat, client))
@@ -120,6 +128,7 @@ async def lifespan(app: FastAPI):
     db = Database(s.data_dir / "f4c.db")
     repo, store = Repository(db), AuthStore(db)
     places = await asyncio.to_thread(load_directory, s.data_dir)
+    vapid = load_or_create_key(s.data_dir / "vapid_private.pem")
     visa_table = await asyncio.to_thread(load_visa_table, s.data_dir)
     client = httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10))
     quota = SerpApiQuota(repo, s.serpapi_daily_limit)
@@ -151,15 +160,16 @@ async def lifespan(app: FastAPI):
             repo.adopt_orphans(user.id)
 
     auth = AuthService(store, s, client, on_new_user=on_new_user)
-    reporter = DailyReporter(service, repo, store, notifiers_factory(s, client), s.public_url, fx=trips.fx)
+    reporter = DailyReporter(service, repo, store, notifiers_factory(s, client, repo, vapid), s.public_url, fx=trips.fx)
     bot = TelegramBot(s.telegram_bot_token, client, store, repo, places) if s.telegram_enabled else None
     if bot:
         bot.flights, bot.trips, bot.public_url = service, trips, s.public_url
     for key, value in dict(settings=s, repo=repo, store=store, auth=auth, service=service, trips=trips, reporter=reporter,
-                           bot=bot, quota=quota, credits=(0.0, None), visa_table=visa_table, api_cache=api_cache).items():
+                           bot=bot, quota=quota, credits=(0.0, None), visa_table=visa_table, api_cache=api_cache,
+                           vapid=vapid).items():
         setattr(app.state, key, value)
     auth.bootstrap()
-    alerts = PriceAlerts(service, repo, store, notifiers_factory(s, client), s.public_url)
+    alerts = PriceAlerts(service, repo, store, notifiers_factory(s, client, repo, vapid), s.public_url)
     tasks = [asyncio.create_task(reporter.loop()), asyncio.create_task(alerts.loop())]
     if bot:
         await bot.init()
@@ -1025,6 +1035,51 @@ def report_page(request: Request, report_id: int, user: User = Depends(me)):
     if page is None:
         raise HTTPException(404, tr("Отчёт не найден"))
     return page
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(..., pattern=r"^https://", max_length=1000)
+    keys: dict[str, str]
+    expirationTime: float | None = None  # noqa: N815 (the browser's own field name)
+
+
+@app.get("/api/push/key")
+def push_key(request: Request, user: User = Depends(me)):
+    return {"key": public_key(request.app.state.vapid)}
+
+
+@app.post("/api/push/subscribe", status_code=204)
+def push_subscribe(request: Request, body: PushSubscriptionIn, user: User = Depends(me)):
+    if not {"p256dh", "auth"} <= set(body.keys):
+        raise HTTPException(400, tr("Неполная подписка браузера"))
+    _repo(request).add_push_subscription(user.id, body.model_dump(exclude_none=True))
+
+
+@app.post("/api/push/unsubscribe", status_code=204)
+def push_unsubscribe(request: Request, body: dict, user: User = Depends(me)):
+    _repo(request).remove_push_subscription(user.id, str(body.get("endpoint", "")))
+
+
+@app.post("/api/push/test")
+async def push_test(request: Request, user: User = Depends(me)):
+    s: Settings = request.app.state.settings
+    repo = _repo(request)
+    if not repo.push_subscriptions(user.id):
+        raise HTTPException(400, tr("На этом аккаунте нет устройств с уведомлениями"))
+    n = PushNotifier(request.app.state.vapid, push_contact(s), repo, user.id, f"{s.public_url.rstrip('/')}/#/search")
+    await n.send(Report(title="F4C", html="", telegram=["✈️ F4C\n" + tr("Уведомления работают")], summary={}, worth_sending=True))
+    return {"ok": True}
+
+
+# The service worker must be served from the root to control the whole app, not just /static.
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

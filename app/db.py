@@ -152,6 +152,13 @@ CREATE TABLE IF NOT EXISTS visited_cities (
     lon REAL,
     PRIMARY KEY (user_id, code)
 );
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, endpoint)
+);
 CREATE TABLE IF NOT EXISTS watch_alerts (
     watch_id INTEGER PRIMARY KEY REFERENCES watches(id) ON DELETE CASCADE,
     price REAL,
@@ -241,6 +248,18 @@ class Repository:
         cur = self.db.run("UPDATE watches SET name = ?, active = ?, config = ? WHERE id = ? AND user_id = ?",
                           (w.name, int(w.active), self._config(w), watch_id, user_id))
         return self.get_watch(watch_id, user_id) if cur.rowcount else None
+
+    # --- web push ---------------------------------------------------------------
+    def push_subscriptions(self, user_id: int) -> list[dict]:
+        return [json.loads(r["data"]) for r in self.db.query(
+            "SELECT data FROM push_subscriptions WHERE user_id = ? ORDER BY created_at", (user_id,))]
+
+    def add_push_subscription(self, user_id: int, sub: dict) -> None:
+        self.db.run("INSERT OR REPLACE INTO push_subscriptions(user_id, endpoint, data, created_at) VALUES (?, ?, ?, ?)",
+                    (user_id, sub["endpoint"], json.dumps(sub), datetime.now().isoformat(timespec="seconds")))
+
+    def remove_push_subscription(self, user_id: int, endpoint: str) -> None:
+        self.db.run("DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?", (user_id, endpoint))
 
     def user_id_by_chat(self, chat_id: str) -> int | None:
         """Who linked this Telegram chat in their profile."""

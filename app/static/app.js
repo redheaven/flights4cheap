@@ -609,8 +609,10 @@ function pageSearch() {
             <div class="duo"><input type="date" name="from" data-range="flex" value="${s.depart_from}"><span>—</span><input type="date" name="to" data-range="flex" value="${s.depart_to}"></div></div>
           <div class="go"><button type="submit" class="btn primary big" data-busy=" ${t("Ищу…")}">${icon("search")} ${t("Найти")}</button></div>
         </div>
-        <div class="nights-row" data-show="flex"><span class="lbl">${t("Ночей, до трёх вариантов")}</span>
-          <div class="pills" id="nights">${NIGHT_CHOICES.map((n) => `<button type="button" class="tog${s.nights.includes(n) ? " on" : ""}" data-n="${n}">${n}</button>`).join("")}</div></div>
+        <div class="nights-row" data-show="flex">
+          <label class="switch-row"><span class="switch"><input type="checkbox" name="weekends" ${s.weekends ? "checked" : ""}><span></span></span>${t("Только выходные")}</label>
+          <span class="lbl" data-nights>${t("Ночей, до трёх вариантов")}</span>
+          <div class="pills" id="nights" data-nights>${NIGHT_CHOICES.map((n) => `<button type="button" class="tog${s.nights.includes(n) ? " on" : ""}" data-n="${n}">${n}</button>`).join("")}</div></div>
         <p class="hint" id="cost"></p>
       </form>
       <div id="fres"></div>
@@ -635,8 +637,10 @@ function pageSearch() {
       el.hidden = k === "rt" ? !rt : k === "oj" ? !oj : k !== m;
     });
     f.classList.toggle("oj", oj);
+    const wk = f.weekends.checked;
+    $$("[data-nights]", f).forEach((el) => { el.hidden = wk; });
     // Google queries this search will make; repeats within 6 hours come from the cache.
-    const n = Math.max(1, dests.values.length) * (m === "flex" ? Math.max(1, nightsSel().length) : 1);
+    const n = Math.max(1, dests.values.length) * (m === "flex" ? (f.weekends.checked ? 2 : Math.max(1, nightsSel().length)) : 1);
     $("#cost").textContent = t("Это {n} запрос(а) к Google. Повтор того же поиска в течение 6 часов бесплатный.", { n });
   }
   f.addEventListener("click", (e) => {
@@ -659,7 +663,7 @@ function pageSearch() {
     return { origin: origin.values[0] || PROFILE?.home || "YWG", destinations: dests.values.slice(0, 3), mode: mode(), trip: trip(),
       depart: f.depart.value, ret: f.ret.value, depart_from: f.from.value, depart_to: f.to.value,
       nights: nightsSel().length ? nightsSel() : [7], adults: +f.adults.value, currency: f.currency.value, bags: f.bags.value,
-      return_from: back.values[0] || "" };
+      return_from: back.values[0] || "", weekends: f.weekends.checked };
   }
 
   async function runExact(q) {
@@ -718,7 +722,7 @@ function pageSearch() {
   async function runFlex(q) {
     res.innerHTML = `<div class="toolbar"><h2>${t("Считаю…")}</h2></div>${skeletons(3)}`;
     const body = { origin: q.origin, destinations: q.destinations, depart_from: q.depart_from, depart_to: q.depart_to,
-      nights: q.nights, currency: q.currency, passengers: q.adults };
+      nights: q.weekends ? [2, 3] : q.nights, currency: q.currency, passengers: q.adults, weekends: q.weekends };
     try {
       const m = await busy($('button[type="submit"]', f), () => api("/api/dates", { method: "POST", body }));
       renderDates(res, m, body);

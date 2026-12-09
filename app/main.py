@@ -78,6 +78,13 @@ def low_cost(ryanair: RyanairSource, wizz: WizzSource, places) -> list:
     return [ryanair, wizz, SelfTransferSource([ryanair, wizz], places)]
 
 
+WEEKEND_OUT, WEEKEND_BACK = (3, 4), (6, 0)  # Thursday or Friday out, Sunday or Monday back
+
+
+def is_weekend_trip(o) -> bool:
+    return bool(o.return_at) and o.depart_at.weekday() in WEEKEND_OUT and o.return_at.weekday() in WEEKEND_BACK
+
+
 async def with_staleness(work) -> dict:
     """Run an endpoint's work; when an API failed and older cached prices stood in, say since when."""
     marks: list[float] = []
@@ -948,6 +955,7 @@ class DatesIn(BaseModel):
     nights: list[int] = Field(default_factory=lambda: [7], min_length=1, max_length=3)
     currency: str = Field("cad", pattern=r"^[a-zA-Z]{3}$")
     passengers: int = Field(1, ge=1, le=9)
+    weekends: bool = False  # only Thu/Fri out, Sun/Mon back: 2-3 nights
 
 
 @app.post("/api/dates")
@@ -960,7 +968,7 @@ async def _best_dates(request: Request, body: DatesIn) -> dict:
         raise HTTPException(400, tr("Конец окна вылета раньше начала"))
     if (body.depart_to - body.depart_from).days > 180:
         raise HTTPException(400, tr("Окно вылета для календаря: не больше 180 дней"))
-    nights = sorted({n for n in body.nights if 1 <= n <= 30})
+    nights = [2, 3] if body.weekends else sorted({n for n in body.nights if 1 <= n <= 30})
     if not nights:
         raise HTTPException(400, tr("Выбери длительность поездки"))
     svc, trips = _svc(request), _trips(request)
@@ -976,6 +984,8 @@ async def _best_dates(request: Request, body: DatesIn) -> dict:
                               min_nights=nights[0], max_nights=nights[-1], currency=cur, passengers=body.passengers)
         offers = [o for o in await svc.search(params) if o.nights in nights]
         source = "travelpayouts"
+    if body.weekends:
+        offers = [o for o in offers if is_weekend_trip(o)]
     m = date_matrix(offers)
     calendar: dict[str, list] = {}
     for (d, n), o in sorted(m["cells"].items()):

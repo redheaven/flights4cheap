@@ -12,9 +12,9 @@ and gets a morning report with the best fares for the trips they watch.
 
 ## Features
 
-- **Search**: the cheapest destinations that match your filters. Pick one airport or a whole city (all its airports), and add nearby airports within N km.
+- **Search** (you know where): real Google Flights itineraries for exact dates, outbound then return, next to low-cost fares and self-transfers for the same days; or, with flexible dates, a price calendar for every departure day, up to three trip lengths at once.
 - **Low-cost airlines**: Ryanair and Wizz Air fares straight from the airlines, plus self-transfer connections: two low-cost flights through a hub city, 3 to 24 hours apart, each booked as its own ticket.
-- **Best dates**: Google Flights price calendar for every departure day, up to three trip lengths at once.
+- **Where to fly** (anywhere will do): the cheapest destinations for your filters, from the cache of recent searches and the low-cost airlines, with no Google queries. Pick one airport or a whole city, and add nearby airports within N km.
 - **Door to door**: compares flying into the destination's own airport with bigger airports nearby plus real trains and buses (Transitous), by price, time and number of changes.
 - **Tours**: flight plus an all-inclusive hotel.
 - **Flight check** through Google Flights: layovers no shorter than your minimum, price with carry-on, visa hints.

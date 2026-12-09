@@ -928,3 +928,4 @@ body.auth-mode .topbar { display: none; }
 .find-dest { margin-top: 26px; }
 .find-dest .toolbar h2 .sub { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 8px; }
 .find-flights { display: grid; gap: 12px; }
+.alert.stale { margin-bottom: 14px; }

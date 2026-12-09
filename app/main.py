@@ -7,7 +7,7 @@ import logging
 import mimetypes
 import time
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from app.auth.service import AuthError, AuthService, LoginResult
 from app.auth.store import AuthStore, Session, User
 from app.avatar import parse_avatar
-from app.cache import ApiCache
+from app.cache import ApiCache, stale_used
 from app.config import Settings
 from app.context import current_is_admin, current_user
 from app.dates import date_matrix
@@ -75,6 +75,19 @@ class NoSource:
 def low_cost(ryanair: RyanairSource, wizz: WizzSource, places) -> list:
     # One instance per airline, shared, so Wizz's one-request-at-a-time limit covers the connections too.
     return [ryanair, wizz, SelfTransferSource([ryanair, wizz], places)]
+
+
+async def with_staleness(work) -> dict:
+    """Run an endpoint's work; when an API failed and older cached prices stood in, say since when."""
+    marks: list[float] = []
+    token = stale_used.set(marks)
+    try:
+        out = await work
+    finally:
+        stale_used.reset(token)
+    if marks and isinstance(out, dict):
+        out["stale_since"] = datetime.fromtimestamp(min(marks), timezone.utc).isoformat()
+    return out
 
 
 def notifiers_factory(s: Settings, client: httpx.AsyncClient):
@@ -538,11 +551,14 @@ def countries(request: Request):
 @app.post("/api/search")
 async def search(request: Request, params: SearchParams, group: bool = False):
     svc = _svc(request)
-    offers = await svc.search(params)
-    if group:
-        offers = cheapest_per_destination(offers)
-    return {"count": len(offers),
-            "offers": [offer_view(o, svc.places, params.passengers) for o in offers[:300]]}
+
+    async def work():
+        offers = await svc.search(params)
+        if group:
+            offers = cheapest_per_destination(offers)
+        return {"count": len(offers),
+                "offers": [offer_view(o, svc.places, params.passengers) for o in offers[:300]]}
+    return await with_staleness(work())
 
 
 @app.get("/api/watches")
@@ -670,9 +686,9 @@ def profile_hints(request: Request, user: User = Depends(me)):
 async def check_flights(request: Request, body: CheckIn, user: User = Depends(me)):
     if body.return_date and body.return_date < body.depart:
         raise HTTPException(400, tr("Дата возврата раньше вылета"))
-    return await _trips(request).check_flights(
+    return await with_staleness(_trips(request).check_flights(
         body.origin.upper(), [d.upper() for d in body.destinations], body.depart, body.return_date,
-        body.adults, body.currency, body.max_stops, body.departure_token)
+        body.adults, body.currency, body.max_stops, body.departure_token))
 
 
 async def _run_plan(request: Request, body: PlanIn) -> dict:
@@ -912,6 +928,10 @@ class DatesIn(BaseModel):
 
 @app.post("/api/dates")
 async def best_dates(request: Request, body: DatesIn, user: User = Depends(me)):
+    return await with_staleness(_best_dates(request, body))
+
+
+async def _best_dates(request: Request, body: DatesIn) -> dict:
     if body.depart_to < body.depart_from:
         raise HTTPException(400, tr("Конец окна вылета раньше начала"))
     if (body.depart_to - body.depart_from).days > 180:

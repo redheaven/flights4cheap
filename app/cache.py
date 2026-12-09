@@ -2,11 +2,21 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
+import logging
 import time
 from collections import Counter
 from typing import Awaitable, Callable, Protocol
+
+log = logging.getLogger(__name__)
+
+# How long past its TTL an answer may stand in when the API fails (down, rate limited, out of credits).
+MAX_STALE = 48 * 3600
+
+# Set per request by callers that want to tell the user "prices from 14:20": collects the ages of stale answers used.
+stale_used: contextvars.ContextVar[list[float] | None] = contextvars.ContextVar("stale_used", default=None)
 
 
 class JsonStore(Protocol):
@@ -25,7 +35,8 @@ class ApiCache:
         self._inflight: dict[str, asyncio.Future] = {}
         self.stats: Counter = Counter()  # "<namespace>:hit|shared|miss", since start
 
-    def _fresh(self, key: str) -> dict | None:
+    def _read(self, key: str) -> tuple[float, float, dict] | None:
+        """(created, ttl, body) of a stored answer, fresh or not."""
         row = self.store.cache_read(key)
         if not row:
             return None
@@ -34,9 +45,22 @@ class ApiCache:
             env = json.loads(raw)
         except ValueError:
             return None
-        if not isinstance(env, dict) or "ttl" not in env or self.clock() - created > env["ttl"]:
+        if not isinstance(env, dict) or "ttl" not in env:
             return None
-        return env["body"]
+        return created, env["ttl"], env["body"]
+
+    def _fresh(self, key: str) -> dict | None:
+        got = self._read(key)
+        if not got or self.clock() - got[0] > got[1]:
+            return None
+        return got[2]
+
+    def _stale(self, key: str) -> tuple[float, dict] | None:
+        """An expired answer still young enough to show when the API is failing: (created, body)."""
+        got = self._read(key)
+        if not got or self.clock() - got[0] > got[1] + MAX_STALE:
+            return None
+        return got[0], got[2]
 
     async def get_or_fetch(self, key: str, ttl: float, fetch: Callable[[], Awaitable[dict]],
                            ttl_for: Callable[[dict], float] | None = None) -> dict:
@@ -56,9 +80,25 @@ class ApiCache:
         self._inflight[key] = fut
         try:
             body = await fetch()
+        except Exception as exc:
+            stale = self._stale(key)
+            if stale is None:
+                fut.set_exception(exc)
+                fut.exception()  # joined callers re-raise it; nobody else should get an "unretrieved" warning
+                raise
+            # Yesterday's prices beat an error page; the caller can say how old they are.
+            created, body = stale
+            self.stats[f"{ns}:stale"] += 1
+            log.info("%s failed (%s); serving the answer from %.0f min ago", ns, exc.__class__.__name__,
+                     (self.clock() - created) / 60)
+            marks = stale_used.get()
+            if marks is not None:
+                marks.append(created)
+            fut.set_result(body)
+            return body
         except BaseException as exc:
             fut.set_exception(exc)
-            fut.exception()  # joined callers re-raise it; nobody else should get an "unretrieved" warning
+            fut.exception()
             raise
         finally:
             self._inflight.pop(key, None)
@@ -73,5 +113,5 @@ class ApiCache:
         out: dict[str, dict] = {}
         for k, n in self.stats.items():
             ns, kind = k.rsplit(":", 1)
-            out.setdefault(ns, {"hit": 0, "shared": 0, "miss": 0})[kind] = n
+            out.setdefault(ns, {"hit": 0, "shared": 0, "miss": 0, "stale": 0})[kind] = n
         return out

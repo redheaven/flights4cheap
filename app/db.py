@@ -165,6 +165,14 @@ CREATE TABLE IF NOT EXISTS watch_alerts (
     alerted_at TEXT,
     checked_at TEXT
 );
+CREATE TABLE IF NOT EXISTS saved_stays (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    check_in TEXT NOT NULL,
+    check_out TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS api_cache (
     key TEXT PRIMARY KEY,
     created_at REAL NOT NULL,
@@ -496,6 +504,20 @@ class Repository:
         return {"id": r["id"], "user_id": r["user_id"], "name": r["name"], "request": json.loads(r["request"]), "ui": json.loads(r["ui"]),
                 "result": json.loads(r["result"]), "created_at": r["created_at"], "refreshed_at": r["refreshed_at"],
                 "chosen": json.loads(r["chosen"]) if r["chosen"] else None, "outcome": r["outcome"], "asked_at": r["asked_at"]}
+
+    # --- saved stays -----------------------------------------------------------
+    def save_stay(self, user_id: int, stay: dict) -> int:
+        cur = self.db.run("INSERT INTO saved_stays(user_id, check_in, check_out, data, created_at) VALUES (?, ?, ?, ?, ?)",
+                          (user_id, stay["check_in"], stay["check_out"], json.dumps(stay),
+                           datetime.now().isoformat(timespec="seconds")))
+        return cur.lastrowid  # type: ignore[return-value]
+
+    def list_stays(self, user_id: int) -> list[dict]:
+        rows = self.db.query("SELECT * FROM saved_stays WHERE user_id = ? ORDER BY check_in, id", (user_id,))
+        return [{**json.loads(r["data"]), "id": r["id"], "created_at": r["created_at"]} for r in rows]
+
+    def delete_stay(self, stay_id: int, user_id: int) -> bool:
+        return self.db.run("DELETE FROM saved_stays WHERE id = ? AND user_id = ?", (stay_id, user_id)).rowcount > 0
 
     # --- per-user SerpApi usage --------------------------------------------
     def serpapi_used(self, user_id: int, day: date) -> int:

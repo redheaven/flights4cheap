@@ -347,3 +347,58 @@ class Hotel:
     thumbnail: str = ""
     amenities: tuple[str, ...] = ()
     total: float | None = None  # whole stay, when Google gives it
+    token: str = ""  # Google's property id, for per-site prices
+    kind: str = ""  # "hotel" or "vacation rental"
+
+
+class StaySearchIn(BaseModel):
+    """Places to stay in a city for exact dates."""
+
+    city: str = Field(..., min_length=2, max_length=80)
+    check_in: date
+    check_out: date
+    adults: int = Field(2, ge=1, le=8)
+    rentals: bool = False  # whole flats and houses instead of hotels
+    currency: str = Field("cad", pattern=r"^[a-zA-Z]{3}$")
+
+    @field_validator("city")
+    @classmethod
+    def _city(cls, v: str) -> str:
+        return " ".join(v.split())
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, v: str) -> str:
+        return v.lower()
+
+    @model_validator(mode="after")
+    def _dates(self) -> "StaySearchIn":
+        if self.check_out <= self.check_in:
+            raise ValueError(tr("Выезд должен быть позже заезда"))
+        if (self.check_out - self.check_in).days > 30:
+            raise ValueError(tr("Не больше 30 ночей"))
+        return self
+
+    @property
+    def nights(self) -> int:
+        return (self.check_out - self.check_in).days
+
+
+class SavedStayIn(StaySearchIn):
+    """A stay kept in favourites: found here, or an Airbnb listing added by hand."""
+
+    name: str = Field(..., min_length=1, max_length=120)
+    source: str = Field("", max_length=40)
+    url: str = Field("", max_length=1000)
+    total: float | None = Field(None, gt=0)  # whole stay
+    thumbnail: str = Field("", max_length=1000)
+    rating: float | None = Field(None, ge=0, le=5)
+
+    @field_validator("url", "thumbnail")
+    @classmethod
+    def _http(cls, v: str) -> str:
+        # Shown as links and images, so only plain web addresses (no javascript: or data:).
+        v = v.strip()
+        if v and not v.lower().startswith(("https://", "http://")):
+            raise ValueError(tr("Ссылка должна начинаться с https://"))
+        return v

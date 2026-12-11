@@ -6,7 +6,7 @@ import random
 from datetime import datetime, time, timedelta
 
 from app.models import FlightResults, Hotel, Itinerary, Layover, Segment
-from app.sources.google import CalendarPrice, CalendarQuery, FlightQuery, HotelQuery
+from app.sources.google import CalendarPrice, CalendarQuery, FlightQuery, HotelQuery, SitePrice
 
 HUBS = ["MSP", "YYZ", "ORD", "DEN", "YYC", "YUL", "DFW", "JFK", "AMS", "FRA", "LHR", "IST", "MUC", "WAW"]
 AIRLINES = [("AC", "Air Canada"), ("WS", "WestJet"), ("DL", "Delta"), ("UA", "United"), ("LO", "LOT"),
@@ -69,6 +69,8 @@ class DemoGoogle:
         resort = "all inclusive" in q.near.lower()
         names = (["Riu Palace", "Iberostar Selection", "Barceló Maya", "Hyatt Ziva", "Grand Oasis", "Royalton Splash",
                   "Melia Paradisus", "Secrets Resort & Spa"] if resort else
+                 ["Sunny loft with balcony", "Old town studio", "Two-bedroom flat by the river", "Cosy attic apartment",
+                  "Family house with garden", "Bright flat near the station", "Tiny house", "Penthouse with terrace"] if q.rentals else
                  ["Airport Inn", "Park & Fly Hotel", "Ibis Budget Airport", "Moxy Airport", "Holiday Inn Express",
                   "Hilton Garden Inn Airport", "Capsule Sleep Pods", "Novotel Airport"])
         out = []
@@ -78,10 +80,22 @@ class DemoGoogle:
                 continue
             nightly = round(rng.uniform(170, 480) if resort else rng.uniform(55, 190))
             out.append(Hotel(name=n, price=nightly, total=nightly * nights, currency=q.currency,
-                             rating=round(rng.uniform(3.6, 4.8), 1), reviews=rng.randint(80, 4200), stars=stars,
-                             link="https://www.google.com/travel/hotels",
+                             rating=round(rng.uniform(3.6, 4.8), 1), reviews=rng.randint(80, 4200),
+                             stars=None if q.rentals else stars, link="https://www.google.com/travel/hotels",
+                             token=f"demo-{rng.randint(1000, 9999)}", kind="vacation rental" if q.rentals else "hotel",
                              amenities=("All-inclusive", "Pool", "Beach access", "Free Wi-Fi") if resort else ("Free Wi-Fi", "Airport shuttle")))
         return sorted(out, key=lambda h: h.price or 0)
+
+    async def hotel_prices(self, q: HotelQuery, token: str) -> list[SitePrice]:
+        rng = random.Random(int(hashlib.sha256(f"{q}|{token}".encode()).hexdigest()[:12], 16))
+        nights = max(1, (q.check_out - q.check_in).days)
+        sites = ["Vrbo", "Booking.com", "Expedia", "Hotels.com"] if q.rentals else ["Booking.com", "Expedia", "Hotels.com", "Agoda", "Trip.com"]
+        base = rng.uniform(60, 200)
+        out = []
+        for site in rng.sample(sites, rng.randint(2, len(sites))):
+            nightly = round(base * rng.uniform(0.92, 1.15))
+            out.append(SitePrice(source=site, link="https://www.google.com/travel/hotels", nightly=nightly, total=nightly * nights))
+        return sorted(out, key=lambda p: p.total or 0)
 
     async def calendar(self, q: CalendarQuery) -> list[CalendarPrice]:
         rng = random.Random(int(hashlib.sha256(f"{q.origin}{q.destination}{q.nights}".encode()).hexdigest()[:12], 16))

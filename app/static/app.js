@@ -1719,6 +1719,191 @@ function pageTours() {
   run();
 }
 
+// ---------- places to stay ----------
+const STAYS_KEY = "f4c.stays.v1";
+
+function stayCard(x, i) {
+  return `<article class="stay" style="animation-delay:${Math.min(i, 12) * 40}ms">
+    <div class="stay-main">
+      ${x.thumbnail ? `<img src="${esc(x.thumbnail)}" alt="" loading="lazy">` : '<span class="ph">🛏</span>'}
+      <div class="stay-info"><div class="n">${esc(x.name)}</div>
+        <div class="m">${x.rating ? `★ ${x.rating} (${x.reviews})` : ""}${x.stars ? ` · ${x.stars}★` : ""}${x.amenities.length ? ` · ${x.amenities.slice(0, 3).map(esc).join(" · ")}` : ""}</div>
+        <div class="m"><span class="src">${esc(x.source)}</span> ${t("самая низкая цена в Google")}</div></div>
+      <div class="p">${esc(x.total_text)}<small>${t("{p} за ночь", { p: esc(x.nightly_text) })}</small></div>
+    </div>
+    <div class="stay-actions">
+      ${x.token ? `<button class="btn sm" data-prices="${i}" data-busy=" ${t("Узнаю…")}">${t("Цены на сайтах")}</button>` : ""}
+      ${x.link ? `<a class="btn sm ghost" href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.source)} ${icon("ext")}</a>` : ""}
+      <a class="btn sm ghost" href="${esc(x.booking_url)}" target="_blank" rel="noopener">Booking.com ${icon("ext")}</a>
+      <button class="btn sm" data-fav="${i}">☆ ${t("В избранное")}</button>
+    </div>
+    <div class="site-prices" hidden></div>
+  </article>`;
+}
+
+function sitePricesHtml(list, i) {
+  if (!list.length) return `<p class="hint">${t("Google не показал цены сайтов для этого жилья.")}</p>`;
+  return list.map((p, j) => `<div class="site-price">
+      <a href="${esc(p.link)}" target="_blank" rel="noopener"><b>${esc(p.source)}</b>${p.official ? ` <span class="tag good">${t("сайт отеля")}</span>` : ""}</a>
+      <span class="m">${t("{p} за ночь", { p: esc(p.nightly_text) })}</span>
+      <span class="v">${esc(p.total_text)}</span>
+      <button class="btn ghost sm" data-favsite="${i}:${j}" title="${t("В избранное")}">☆</button>
+    </div>`).join("");
+}
+
+function savedStaysHtml(list) {
+  if (!list.length) return `<p class="hint">${t("Пока пусто. Нажми ☆ у жилья или добавь объявление с Airbnb.")}</p>`;
+  return `<div class="saved-list">${list.map((x) => `
+    <div class="saved-card" data-open="${esc(x.url)}">
+      <div class="t">${x.source === "Airbnb" ? "🏠" : "🛏"} ${esc(x.name)}</div>
+      <div class="s">${esc(x.city)} · ${esc(fmtDay(x.check_in))} – ${esc(fmtDay(x.check_out))} · ${npl(x.nights, "night")}</div>
+      <div class="s"><span class="src">${esc(x.source)}</span>${x.total_text ? ` · <b>${esc(x.total_text)}</b>` : ""}</div>
+      <button type="button" class="x" data-del="${x.id}" aria-label="${t("Удалить")}">×</button>
+    </div>`).join("")}</div>`;
+}
+
+function pageStays() {
+  const s = { city: "", check_in: addDays(30), check_out: addDays(33), adults: 2, rentals: false, currency: myCurrency(), ...store.get(STAYS_KEY, {}) };
+  if (s.check_in < isoDay(new Date())) Object.assign(s, { check_in: addDays(30), check_out: addDays(33) });
+  app.innerHTML = `<div class="wrap">
+    <div class="page-head"><div><h1>${t("Жильё")}</h1><p>${t("Отели, квартиры и дома на твои даты: цены из Google с подписью, на каком сайте, и тот же поиск на Airbnb, Booking.com, Expedia и Vrbo.")}</p></div></div>
+    <form class="search-card" style="margin-top:0" autocomplete="off">
+      <div class="trip-switch">${seg("kind", [["0", t("Отели")], ["1", t("Квартиры и дома")]], s.rentals ? "1" : "0")}
+        <select class="input" name="adults">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option value="${n}" ${n === s.adults ? "selected" : ""}>${npl(n, "adult")}</option>`).join("")}</select>
+        <select class="input" name="currency">${CURRENCIES.map((c) => `<option value="${c}"${c === s.currency ? " selected" : ""}>${c.toUpperCase()}</option>`).join("")}</select></div>
+      <div class="fields planf">
+        <div class="field"><span class="lbl">${t("Город")}</span><input name="city" maxlength="80" placeholder="${t("Например, Лиссабон")}" value="${esc(s.city)}"></div>
+        <div class="field"><span class="lbl">${t("Заезд")}</span><input type="date" name="check_in" data-range="stay" value="${s.check_in}"></div>
+        <div class="field"><span class="lbl">${t("Выезд")}</span><input type="date" name="check_out" data-range="stay" value="${s.check_out}"></div>
+        <div class="go"><button class="btn primary big" data-busy=" ${t("Ищу…")}">${icon("search")} ${t("Найти")}</button></div>
+      </div>
+    </form>
+    <div class="saved-head stays-head"><span>${t("Избранное жильё")}</span><button type="button" class="btn sm" id="addbnb">🏠 ${t("Добавить с Airbnb")}</button></div>
+    <div id="bnbform"></div>
+    <div id="ssaved"></div>
+    <div id="sres"></div></div>`;
+  const f = $(".search-card");
+  const res = $("#sres");
+  let last = null;  // { q, r }
+  f.addEventListener("click", (e) => {
+    const b = e.target.closest('[data-seg="kind"] button');
+    if (b) $$("button", b.parentElement).forEach((x) => x.classList.toggle("on", x === b));
+  });
+  const read = () => ({ city: f.city.value.trim(), check_in: f.check_in.value, check_out: f.check_out.value, adults: +f.adults.value,
+    rentals: readSeg(f, "kind") === "1", currency: f.currency.value });
+
+  async function loadSaved() {
+    const list = await api("/api/stays/saved").catch(() => []);
+    $("#ssaved").innerHTML = savedStaysHtml(list);
+  }
+  $("#ssaved").onclick = async (e) => {
+    const del = e.target.closest("[data-del]");
+    if (del) {
+      if (!confirm(t("Удалить из избранного?"))) return;
+      try { await api(`/api/stays/saved/${del.dataset.del}`, { method: "DELETE" }); loadSaved(); } catch (err) { toast(err.message, true); }
+      return;
+    }
+    const c = e.target.closest("[data-open]");
+    if (c && c.dataset.open) window.open(c.dataset.open, "_blank", "noopener");
+  };
+
+  async function save(body) {
+    try {
+      await api("/api/stays/saved", { method: "POST", body });
+      toast(t("Добавлено в избранное"));
+      loadSaved();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  // Airbnb has no API, so its listings are added by hand: the link plus the price the site shows.
+  $("#addbnb").onclick = () => {
+    const box = $("#bnbform");
+    if (box.innerHTML) { box.innerHTML = ""; return; }
+    const q = read();
+    box.innerHTML = `<form class="bnb-form">
+      <p class="hint">${t("Открой объявление на Airbnb, скопируй ссылку и итоговую цену за всё время.")}</p>
+      <div class="bnb-grid">
+        <input class="input" name="url" type="url" required maxlength="1000" placeholder="https://www.airbnb.com/rooms/…">
+        <input class="input" name="name" required maxlength="120" placeholder="${t("Название")}">
+        <input class="input" name="total" type="number" min="1" step="any" placeholder="${t("Цена за всё, {c}", { c: q.currency.toUpperCase() })}">
+        <input class="input" name="city" maxlength="80" placeholder="${t("Город")}" value="${esc(q.city)}">
+        <input class="input" type="date" name="check_in" value="${q.check_in}">
+        <input class="input" type="date" name="check_out" value="${q.check_out}">
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary sm">☆ ${t("Сохранить")}</button>
+        <a class="btn sm ghost" href="${esc(stayLinks(q)[0]?.url || "https://www.airbnb.com/")}" target="_blank" rel="noopener">${t("Открыть Airbnb")} ${icon("ext")}</a></div>
+    </form>`;
+    $("form", box).onsubmit = async (e) => {
+      e.preventDefault();
+      const b = e.target;
+      await save({ ...q, name: b.name.value.trim(), url: b.url.value.trim(), city: b.city.value.trim() || q.city,
+        check_in: b.check_in.value, check_out: b.check_out.value, total: b.total.value ? +b.total.value : null, source: "Airbnb" });
+      box.innerHTML = "";
+    };
+  };
+
+  function stayLinks(q) {
+    if (last && last.q.city === q.city && last.q.check_in === q.check_in && last.q.check_out === q.check_out) return last.r.links;
+    if (!q.city) return [];
+    const p = new URLSearchParams({ checkin: q.check_in, checkout: q.check_out, adults: q.adults });
+    return [{ name: "Airbnb", url: `https://www.airbnb.com/s/${encodeURIComponent(q.city)}/homes?${p}` }];
+  }
+
+  function render() {
+    const { q, r } = last;
+    const links = `<div class="operators stay-links"><span>${t("Тот же поиск на:")}</span>${r.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener"${l.name === "Airbnb" ? ' class="bnb"' : ""}>${esc(l.name)} ${icon("ext")}</a>`).join("")}</div>`;
+    res.innerHTML = `
+      <div class="toolbar"><h2>${t("Жильё в {city}", { city: esc(r.city) })}<span class="sub">${npl(r.nights, "night")} · ${r.stays.length}</span></h2></div>
+      ${links}
+      ${r.stays.length ? `<div class="stays">${r.stays.map(stayCard).join("")}</div>`
+        : empty("🛏", t("Ничего не нашлось"), t("Проверь название города или попробуй другие даты."))}
+      <p class="hint" style="margin-top:10px">${t("Цена за всё проживание. «Цены на сайтах» — ещё один запрос к Google, он входит в дневной лимит. У Airbnb нет открытого API, поэтому его цен здесь нет: открой ссылку выше.")}</p>`;
+  }
+
+  res.addEventListener("click", async (e) => {
+    if (!last) return;
+    const { q, r } = last;
+    const fav = e.target.closest("[data-fav]");
+    if (fav) {
+      const x = r.stays[+fav.dataset.fav];
+      return save({ ...q, city: r.city, name: x.name, url: x.link || x.booking_url, source: x.link ? x.source : "Booking.com",
+        total: x.total, thumbnail: x.thumbnail, rating: x.rating });
+    }
+    const fs = e.target.closest("[data-favsite]");
+    if (fs) {
+      const [i, j] = fs.dataset.favsite.split(":").map(Number);
+      const x = r.stays[i], p = x.site_prices[j];
+      return save({ ...q, city: r.city, name: x.name, url: p.link, source: p.source, total: p.total, thumbnail: x.thumbnail, rating: x.rating });
+    }
+    const pb = e.target.closest("[data-prices]");
+    if (pb) {
+      const i = +pb.dataset.prices, x = r.stays[i];
+      const box = $(".site-prices", pb.closest(".stay"));
+      if (!box.hidden) { box.hidden = true; return; }
+      try {
+        if (!x.site_prices) x.site_prices = (await busy(pb, () => api("/api/stays/prices", { method: "POST", body: { ...q, token: x.token } }))).prices;
+        box.innerHTML = sitePricesHtml(x.site_prices, i);
+        box.hidden = false;
+      } catch (err) { toast(err.message, true); }
+    }
+  });
+
+  async function run() {
+    const q = read();
+    store.set(STAYS_KEY, q);
+    if (!q.city) { res.innerHTML = empty("🛏", t("Где ночуем?"), t("Введи город, например «Lisbon» или «Trondheim».")); return; }
+    res.innerHTML = `<div class="toolbar"><h2>${t("Ищу жильё…")}</h2></div>${skeletons(4)}`;
+    try {
+      const r = await busy($("button.big", f), () => api("/api/stays/search", { method: "POST", body: q }));
+      last = { q, r };
+      render();
+    } catch (err) { res.innerHTML = `<div class="alert">⚠️ ${esc(err.message)}</div>`; }
+  }
+  f.addEventListener("submit", (e) => { e.preventDefault(); run(); });
+  loadSaved();
+  if (s.city) run();
+}
+
 // ---------- trips taken: questions and statistics ----------
 let WORLD = null;
 async function loadWorld() {
@@ -2851,6 +3036,7 @@ function route() {
   if (page === "explore") return pageExplore();
   if (page === "plan") return pagePlan();
   if (page === "tours") return pageTours();
+  if (page === "stays") return pageStays();
   if (page === "stats") return pageStats().catch(fail);
   if (page === "profile") return pageProfile().catch(fail);
   if (page === "account") return pageAccount().catch(fail);

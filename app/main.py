@@ -30,7 +30,7 @@ from app.dates import date_matrix
 from app.db import Database, Repository
 from app.filters import cheapest_per_destination
 from app.i18n import get_lang, set_lang, tr, using
-from app.models import Profile, SearchParams, TourParams, Watch, WatchIn
+from app.models import Profile, SavedStayIn, SearchParams, StaySearchIn, TourParams, Watch, WatchIn
 from app.push import PushNotifier, load_or_create_key, public_key
 from app.notify import EmailNotifier, Notifier, TelegramNotifier, deliver
 from app.places import load_directory
@@ -52,6 +52,7 @@ from app.sources.travelpayouts import TravelpayoutsSource
 from app.journal import record_outcome, stats_for
 from app.sources.transit import Place, TransitousRouter
 from app.stats import find_option, option_key
+from app.stays import StayService, saved_view
 from app.telegram_bot import TelegramBot
 from app.tours import OPERATORS, TourService
 from app.trips import TripService
@@ -166,7 +167,8 @@ async def lifespan(app: FastAPI):
     bot = TelegramBot(s.telegram_bot_token, client, store, repo, places) if s.telegram_enabled else None
     if bot:
         bot.flights, bot.trips, bot.public_url = service, trips, s.public_url
-    for key, value in dict(settings=s, repo=repo, store=store, auth=auth, service=service, trips=trips, reporter=reporter,
+    for key, value in dict(settings=s, repo=repo, store=store, auth=auth, service=service, trips=trips, stays=StayService(google),
+                           reporter=reporter,
                            bot=bot, quota=quota, credits=(0.0, None), visa_table=visa_table, api_cache=api_cache,
                            vapid=vapid).items():
         setattr(app.state, key, value)
@@ -985,6 +987,38 @@ async def hotel_route(request: Request, airport: str, lat: float, lon: float, ar
                                                  depart.replace(tzinfo=None))
     except SourceError as exc:
         raise HTTPException(400, str(exc)) from None
+
+
+# --- places to stay ----------------------------------------------------------------
+@app.post("/api/stays/search")
+async def stays_search(request: Request, body: StaySearchIn, user: User = Depends(me)):
+    return await request.app.state.stays.search(body)
+
+
+class StayPricesIn(StaySearchIn):
+    token: str = Field(..., min_length=1, max_length=300, pattern=r"^[A-Za-z0-9_\-=]+$")
+
+
+@app.post("/api/stays/prices")
+async def stay_prices(request: Request, body: StayPricesIn, user: User = Depends(me)):
+    return await request.app.state.stays.prices(body, body.token)
+
+
+@app.get("/api/stays/saved")
+def saved_stays(request: Request, user: User = Depends(me)):
+    return [saved_view(s) for s in _repo(request).list_stays(user.id)]
+
+
+@app.post("/api/stays/saved", status_code=201)
+def save_stay(request: Request, body: SavedStayIn, user: User = Depends(me)):
+    sid = _repo(request).save_stay(user.id, body.model_dump(mode="json"))
+    return next(saved_view(s) for s in _repo(request).list_stays(user.id) if s["id"] == sid)
+
+
+@app.delete("/api/stays/saved/{stay_id}", status_code=204)
+def delete_saved_stay(request: Request, stay_id: int, user: User = Depends(me)):
+    if not _repo(request).delete_stay(stay_id, user.id):
+        raise HTTPException(404, tr("Жильё не найдено"))
 
 
 class DatesIn(BaseModel):

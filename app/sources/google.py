@@ -64,6 +64,17 @@ class HotelQuery:
     adults: int = 1
     currency: str = "cad"
     stars: tuple[int, ...] = ()  # exact star ratings; empty = any
+    rentals: bool = False  # Google's vacation rentals (whole flats and houses) instead of hotels
+
+
+@dataclass(frozen=True)
+class SitePrice:
+    """One booking site's offer for a property, from Google's property details."""
+    source: str
+    link: str
+    nightly: float | None
+    total: float | None
+    official: bool = False
 
 
 class GoogleProvider(Protocol):
@@ -71,6 +82,7 @@ class GoogleProvider(Protocol):
 
     async def flights(self, q: FlightQuery, departure_token: str = "") -> FlightResults: ...
     async def hotels(self, q: HotelQuery) -> list[Hotel]: ...
+    async def hotel_prices(self, q: HotelQuery, token: str) -> list[SitePrice]: ...
     async def calendar(self, q: CalendarQuery) -> list[CalendarPrice]: ...
     async def credits_left(self) -> int | None: ...
 
@@ -181,6 +193,15 @@ def parse_calendar(body: dict) -> list[CalendarPrice]:
     return out
 
 
+def hotel_params(q: HotelQuery) -> dict:
+    p = {"engine": "google_hotels", "q": q.near, "check_in_date": q.check_in.isoformat(),
+         "check_out_date": q.check_out.isoformat(), "adults": str(q.adults), "currency": q.currency.upper(),
+         "gl": "ca", "hl": "en"}
+    if q.rentals:
+        p["vacation_rentals"] = "true"
+    return p
+
+
 def parse_hotels(body: dict, currency: str) -> list[Hotel]:
     out = []
     for p in body.get("properties") or []:
@@ -193,8 +214,28 @@ def parse_hotels(body: dict, currency: str) -> list[Hotel]:
             lat=gps.get("latitude"), lon=gps.get("longitude"), link=p.get("link", ""),
             thumbnail=images[0].get("thumbnail", ""), amenities=tuple((p.get("amenities") or [])[:8]),
             total=(p.get("total_rate") or {}).get("extracted_lowest"),
+            token=p.get("property_token", ""), kind=p.get("type", ""),
         ))
     return out
+
+
+def parse_site_prices(body: dict, nights: int = 1) -> list[SitePrice]:
+    """Cheapest offer per site, cheapest first; Google repeats featured sites in the full list."""
+    def key(p: SitePrice) -> float:
+        # Some sites give only a nightly rate; compare whole stays.
+        return p.total if p.total is not None else p.nightly * nights if p.nightly is not None else 1e12
+
+    best: dict[str, SitePrice] = {}
+    for p in (body.get("featured_prices") or []) + (body.get("prices") or []):
+        source = p.get("source")
+        if not source:
+            continue
+        sp = SitePrice(source=source, link=p.get("link", ""), nightly=(p.get("rate_per_night") or {}).get("extracted_lowest"),
+                       total=(p.get("total_rate") or {}).get("extracted_lowest"), official=bool(p.get("official")))
+        old = best.get(source)
+        if old is None or key(sp) < key(old):
+            best[source] = sp
+    return sorted(best.values(), key=key)
 
 
 class SerpApiProvider:
@@ -239,15 +280,15 @@ class SerpApiProvider:
         return parse_flights(await self._get(flight_params(q, departure_token)), q.currency)
 
     async def hotels(self, q: HotelQuery) -> list[Hotel]:
-        params = {
-            "engine": "google_hotels", "q": q.near, "check_in_date": q.check_in.isoformat(),
-            "check_out_date": q.check_out.isoformat(), "adults": str(q.adults), "currency": q.currency.upper(),
-            "gl": "ca", "hl": "en", "sort_by": "3",
-        }
+        params = {**hotel_params(q), "sort_by": "3"}
         if q.stars:
             params["hotel_class"] = ",".join(str(c) for c in q.stars)
         body = await self._get(params)
         return parse_hotels(body, q.currency)
+
+    async def hotel_prices(self, q: HotelQuery, token: str) -> list[SitePrice]:
+        return parse_site_prices(await self._get({**hotel_params(q), "property_token": token}),
+                                 max(1, (q.check_out - q.check_in).days))
 
     async def calendar(self, q: CalendarQuery) -> list[CalendarPrice]:
         return parse_calendar(await self._get(calendar_params(q)))
@@ -267,6 +308,9 @@ class NoGoogle:
         raise SourceError(tr("Не задан SERPAPI_KEY: проверка рейсов через Google Flights недоступна."))
 
     async def hotels(self, q: HotelQuery) -> list[Hotel]:
+        raise SourceError(tr("Не задан SERPAPI_KEY: поиск отелей недоступен."))
+
+    async def hotel_prices(self, q: HotelQuery, token: str) -> list[SitePrice]:
         raise SourceError(tr("Не задан SERPAPI_KEY: поиск отелей недоступен."))
 
     async def calendar(self, q: CalendarQuery) -> list[CalendarPrice]:

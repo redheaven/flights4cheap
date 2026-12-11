@@ -21,6 +21,7 @@ and gets a morning report with the best fares for the trips they watch.
 - **Open jaw and weekends**: fly into one city and back from another; or one switch for Thursday/Friday to Sunday/Monday trips.
 - **Door to door**: compares flying into the destination's own airport with bigger airports nearby plus real trains and buses (Transitous), by price, time and number of changes.
 - **Tours**: flight plus an all-inclusive hotel.
+- **Stays**: hotels or whole flats and houses in a city for your dates, cheapest first, each price labelled with the site it comes from (Booking.com, Expedia, Vrbo and others; tap for every site's price). The same search opens on Airbnb, Booking.com, Expedia and Vrbo. Keep favourites with their dates, including Airbnb listings added by link and price (Airbnb has no public API).
 - **Flight check** through Google Flights: layovers no shorter than your minimum, price with carry-on, visa hints.
 - **Watches and reports**: a daily report by Telegram or email at each person's local time.
 - **Travel stats**: trips you took, countries and cities you visited, on a zoomable world map.

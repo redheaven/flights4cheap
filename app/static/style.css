@@ -955,3 +955,34 @@ body.auth-mode .topbar { display: none; }
 .wsteps .done b { background: var(--good); color: #fff; }
 .welcome-card section { display: grid; gap: 14px; }
 .welcome-card [hidden] { display: none !important; }
+
+/* ---------- places to stay ---------- */
+.stays-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stays { display: grid; gap: 10px; }
+.stay { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 10px; box-shadow: var(--shadow); animation: rise .35s both; }
+.stay-main { display: grid; grid-template-columns: 76px 1fr auto; gap: 12px; align-items: center; }
+.stay-main img, .stay-main .ph { width: 76px; height: 64px; border-radius: 11px; object-fit: cover; background: var(--surface-2); display: grid; place-items: center; font-size: 26px; }
+.stay .n { font-weight: 800; }
+.stay .m { font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 3px; }
+.stay .p { text-align: right; font-weight: 800; font-size: 18px; white-space: nowrap; }
+.stay .p small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+.stay-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.stay-actions svg { width: 13px; height: 13px; }
+.src { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
+.site-prices { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.site-price { display: grid; grid-template-columns: 1fr auto auto auto; gap: 12px; align-items: center; padding: 6px 4px; font-size: 14px; }
+.site-price a { text-decoration: none; }
+.site-price a:hover b { color: var(--accent); }
+.site-price .v { font-weight: 800; }
+.stay-links a.bnb { color: #e0565b; }
+.bnb-form { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+.bnb-grid { display: grid; grid-template-columns: 2fr 1.5fr 1fr; gap: 8px; }
+@media (max-width: 640px) {
+  .bnb-grid { grid-template-columns: 1fr 1fr; }
+  .bnb-grid input[name="url"] { grid-column: 1 / -1; }
+  .stay-main { grid-template-columns: 60px 1fr; }
+  .stay-main img, .stay-main .ph { width: 60px; height: 54px; }
+  .stay .p { grid-column: 1 / -1; text-align: left; }
+  .site-price { grid-template-columns: 1fr auto auto; }
+  .site-price .m { display: none; }
+}
